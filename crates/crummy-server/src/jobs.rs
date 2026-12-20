@@ -126,6 +126,8 @@ pub struct JobParams {
     pub palette_colors: i64,
     #[serde(default)]
     pub has_reference: bool,
+    #[serde(default)]
+    pub photo: crate::photo::PhotoSettings,
 }
 
 fn default_negative_prompt() -> String {
@@ -189,6 +191,7 @@ impl Default for JobParams {
             palette_strength: 1.0,
             palette_colors: 0,
             has_reference: false,
+            photo: crate::photo::PhotoSettings::default(),
         }
     }
 }

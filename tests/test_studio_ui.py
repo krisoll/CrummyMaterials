@@ -66,6 +66,10 @@ def test_studio_shell_structure():
         'id="generate-photo-btn"',
         'Create seamless material',
         'id="generation-panel"',
+        'id="photo-settings-panel"',
+        'id="photo-preview-view"',
+        'id="photo-seam"',
+        'id="photo-revalidate-never"' if False else 'id="photo-reapply-btn"',
     ):
         assert token in index, token
 
@@ -108,7 +112,7 @@ def test_studio_layout_script_and_styles():
         assert token in layout, token
     assert "localStorage" in layout
     app_js = (STATIC / "app.js").read_text(encoding="utf-8")
-    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material"):
+    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material", "updatePhotoPreview", "reapplyPhotoSettings", "photo-preview-tile", "photo-settings-panel"):
         assert token in app_js, token
 
     css = (STATIC / "studio.css").read_text(encoding="utf-8")

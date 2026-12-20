@@ -86,6 +86,10 @@ impl AppState {
         if paths.bg_output_is_cache {
             let _ = crate::projects::clear_directory(&paths.bg_output_dir);
         }
+        let refs = paths.cache_root.join("references");
+        if paths.output_is_cache && refs.is_dir() {
+            let _ = fs::remove_dir_all(&refs);
+        }
         let _ = fs::create_dir_all(&paths.output_dir);
         let _ = fs::create_dir_all(&paths.bg_output_dir);
         let jobs = JobStore::load(paths.output_dir.clone());
@@ -740,6 +744,14 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         None => None,
     };
 
+    let photo_settings = match fields.get("photo_settings") {
+        Some(text) if !text.trim().is_empty() => {
+            serde_json::from_str::<crate::photo::PhotoSettings>(text)
+                .map(|s| s.sanitized())
+                .unwrap_or_default()
+        }
+        _ => crate::photo::PhotoSettings::default(),
+    };
     let params = JobParams {
         prompt,
         negative_prompt,
@@ -759,6 +771,7 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         palette_strength: 1.0,
         palette_colors: 0,
         has_reference: reference.is_some(),
+        photo: photo_settings,
     };
 
     let job = state
@@ -769,6 +782,22 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
     let public = job.public();
     let _ = state.inner.queue_tx.send(job.id.clone());
     Ok((StatusCode::ACCEPTED, Json(public)).into_response())
+}
+
+async fn job_reference(State(state): State<AppState>, AxPath(job_id): AxPath<String>) -> Response {
+    let Some(job) = state.inner.jobs.get(&job_id) else {
+        return api_error(StatusCode::NOT_FOUND, "Job not found.");
+    };
+    let path = job
+        .output_dir(&state.inner.paths.output_dir)
+        .join("reference.png");
+    match fs::read(&path) {
+        Ok(bytes) => png_response(bytes),
+        Err(_) => api_error(
+            StatusCode::NOT_FOUND,
+            "Reference photo is not available for this job.",
+        ),
+    }
 }
 
 async fn download_job(State(state): State<AppState>, AxPath(job_id): AxPath<String>) -> Response {
@@ -1095,6 +1124,10 @@ async fn run_job(job_id: &str, state: &AppState) {
         .inner
         .jobs
         .set_progress(job_id, Some("running"), initial_phase, 0.02, None);
+    if faithful {
+        run_photo_job(job_id, state, &job, started).await;
+        return;
+    }
 
     let job_dir = job.output_dir(&state.inner.paths.output_dir);
     let reference_path = if job.params.has_reference {
@@ -1964,6 +1997,321 @@ async fn project_new_inner(state: AppState, body: &Value) -> ApiResult<Response>
 }
 
 // ---------------------------------------------------------------------------
+// Photo Material: Rust-run seamless pipeline, previews and settings re-apply
+// ---------------------------------------------------------------------------
+
+fn references_dir(state: &AppState) -> PathBuf {
+    state.inner.paths.cache_root.join("references")
+}
+
+fn valid_reference_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+async fn stage_reference(State(state): State<AppState>, mut multipart: Multipart) -> Response {
+    match stage_reference_inner(state, &mut multipart).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn stage_reference_inner(state: AppState, multipart: &mut Multipart) -> ApiResult<Response> {
+    let upload = read_multipart(multipart, "file").await?;
+    let Some(bytes) = upload.file_bytes else {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Upload an image first."));
+    };
+    if bytes.len() > MAX_UPLOAD_BYTES {
+        return Err(api_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Reference image is too large (max 256 MB).",
+        ));
+    }
+    let img = load_reference_rgb(&bytes).map_err(|_| {
+        api_error(
+            StatusCode::BAD_REQUEST,
+            "Could not read the reference image. Upload a valid PNG, JPG, or WebP.",
+        )
+    })?;
+    let dir = references_dir(&state);
+    fs::create_dir_all(&dir)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut rnd = [0u8; 4];
+    use rand::RngCore;
+    rand::thread_rng().fill_bytes(&mut rnd);
+    let id = format!(
+        "{}-{}",
+        chrono::Local::now().format("%Y%m%d-%H%M%S"),
+        rnd.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
+    let path = dir.join(format!("{id}.png"));
+    crate::jobs::save_png_rgb_atomic(&path, &img)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(json_ok(
+        json!({"id": id, "width": img.width(), "height": img.height()}),
+    ))
+}
+
+async fn photo_preview(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match photo_preview_inner(state, body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn photo_preview_inner(state: AppState, body: Value) -> ApiResult<Response> {
+    let id = body
+        .get("reference_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if !valid_reference_id(id) {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Invalid reference_id."));
+    }
+    let path = references_dir(&state).join(format!("{id}.png"));
+    let reference = image::open(&path)
+        .map(|i| i.to_rgb8())
+        .map_err(|_| api_error(StatusCode::NOT_FOUND, "Staged reference not found."))?;
+    let settings: crate::photo::PhotoSettings = body
+        .get("settings")
+        .cloned()
+        .and_then(|v| serde_json::from_value::<crate::photo::PhotoSettings>(v).ok())
+        .unwrap_or_default()
+        .sanitized();
+    let map = body
+        .get("map")
+        .and_then(|v| v.as_str())
+        .unwrap_or("basecolor")
+        .to_string();
+    let size = body.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
+    let tile = body.get("tile").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
+    let bytes = tokio::task::spawn_blocking(move || {
+        crate::photo::render_preview(&reference, &settings, &map, size, tile)
+    })
+    .await
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(png_response(bytes))
+}
+
+async fn run_photo_job(job_id: &str, state: &AppState, job: &Job, started: Instant) {
+    let job_dir = job.output_dir(&state.inner.paths.output_dir);
+    let reference = job_dir.join("reference.png");
+    let seed = job.params.seed;
+    let size = job.params.size.max(64);
+    let settings = job.params.photo.clone().sanitized();
+    let candidate_name = format!("01_seed-{seed}");
+    let cand_dir = job_dir.join(&candidate_name);
+    let job_id_owned = job_id.to_string();
+    let outcome = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let summary =
+            crate::photo::rebuild_candidate(&reference, &cand_dir, size, &settings, None)?;
+        let (candidate, material) = crate::photo::build_candidate_json(
+            &job_id_owned,
+            &cand_dir,
+            0,
+            seed as u32,
+            size,
+            &settings,
+            &summary,
+            None,
+        );
+        let text = serde_json::to_string_pretty(&material).map_err(|e| e.to_string())?;
+        fs::write(cand_dir.join("material.json"), text).map_err(|e| e.to_string())?;
+        Ok(candidate)
+    })
+    .await;
+    match outcome {
+        Ok(Ok(candidate)) => {
+            state.inner.jobs.add_candidate(job_id, candidate, 0.95);
+            state
+                .inner
+                .jobs
+                .set_progress(job_id, None, "Finished 1/1", 0.95, None);
+            if let Err(err) = state.inner.jobs.complete_job(job_id, started) {
+                state.inner.jobs.fail_job(job_id, &err);
+            }
+        }
+        Ok(Err(err)) => state.inner.jobs.fail_job(job_id, &err),
+        Err(err) => state.inner.jobs.fail_job(job_id, &err.to_string()),
+    }
+}
+
+async fn reapply_photo_settings(
+    State(state): State<AppState>,
+    AxPath((job_id, index)): AxPath<(String, usize)>,
+    Json(body): Json<Value>,
+) -> Response {
+    match reapply_photo_settings_inner(state, job_id, index, body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn reapply_photo_settings_inner(
+    state: AppState,
+    job_id: String,
+    index: usize,
+    body: Value,
+) -> ApiResult<Response> {
+    let (_job, cand, cand_dir) = get_completed_candidate(&state, &job_id, index)?;
+    if state.inner.jobs.any_busy() {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "Wait for the current generation job to finish before re-applying settings.",
+        ));
+    }
+    let _guard = state.inner.resize_lock.lock().await;
+    let job = state
+        .inner
+        .jobs
+        .get(&job_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Job not found."))?;
+    let reference = job
+        .output_dir(&state.inner.paths.output_dir)
+        .join("reference.png");
+    if !reference.is_file() {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            "The stored reference photo is missing.",
+        ));
+    }
+    let settings: crate::photo::PhotoSettings = body
+        .get("settings")
+        .cloned()
+        .and_then(|v| serde_json::from_value::<crate::photo::PhotoSettings>(v).ok())
+        .unwrap_or_default()
+        .sanitized();
+    let target_size = cand.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
+    let palette = if cand.get("palette").map(|v| v.is_object()).unwrap_or(false)
+        && cand_dir.join("palette.png").is_file()
+    {
+        crate::palette::read_palette_png(&cand_dir.join("palette.png"))
+            .ok()
+            .map(|colors| {
+                let info = &cand["palette"];
+                let pattern = info
+                    .get("pattern")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("bayer8")
+                    .to_string();
+                let scale = info.get("scale").and_then(|v| v.as_i64()).unwrap_or(1);
+                let strength = info.get("strength").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                (colors, pattern, scale, strength)
+            })
+    } else {
+        None
+    };
+    let palette_for_job = palette.clone();
+    let dir_for_job = cand_dir.clone();
+    let settings_for_job = settings.clone();
+    let summary = tokio::task::spawn_blocking(move || {
+        crate::photo::rebuild_candidate(
+            &reference,
+            &dir_for_job,
+            target_size,
+            &settings_for_job,
+            palette_for_job.as_ref(),
+        )
+    })
+    .await
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let version = epoch_millis();
+    let folder = cand
+        .get("folder")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let maps_for_closure = json!({
+        "basecolor": format!("/outputs/{folder}/{BASECOLOR_FILE}?v={version}"),
+        "normal_opengl": format!("/outputs/{folder}/T_Material_Normal_OpenGL.png?v={version}"),
+        "normal_directx": format!("/outputs/{folder}/T_Material_Normal_DirectX.png?v={version}"),
+        "height": format!("/outputs/{folder}/T_Material_Height.png?v={version}"),
+        "height_8bit": format!("/outputs/{folder}/T_Material_Height_8bit.png?v={version}"),
+        "roughness": format!("/outputs/{folder}/T_Material_Roughness.png?v={version}"),
+        "metallic": format!("/outputs/{folder}/T_Material_Metallic.png?v={version}"),
+        "ao": format!("/outputs/{folder}/T_Material_AO.png?v={version}"),
+        "orm": format!("/outputs/{folder}/T_Material_ORM.png?v={version}"),
+    });
+    let seam = summary.seam.clone();
+    let normal_info = summary.normal.clone();
+    let settings_json = settings.to_json();
+    let mutation = state
+        .inner
+        .jobs
+        .mutate_job(&job_id, |job| -> Result<(), String> {
+            let cand_mut = job
+                .candidates
+                .get_mut(index)
+                .ok_or_else(|| "Candidate not found.".to_string())?;
+            job.params.photo = settings.clone();
+            cand_mut["maps"] = maps_for_closure.clone();
+            cand_mut["seam"] = seam.clone();
+            cand_mut["normal_convention"] = normal_info["convention"].clone();
+            cand_mut["normal_confidence"] = normal_info["confidence"].clone();
+            cand_mut["normal_corr_x"] = normal_info["corr_x"].clone();
+            if cand_mut
+                .get("palette")
+                .map(|v| v.is_object())
+                .unwrap_or(false)
+            {
+                if let Some(p) = cand_mut.get_mut("palette").and_then(|v| v.as_object_mut()) {
+                    p.insert(
+                        "url".into(),
+                        json!(format!("/outputs/{folder}/palette.png?v={version}")),
+                    );
+                }
+            }
+            if let Some(g) = cand_mut
+                .get_mut("generator")
+                .and_then(|v| v.as_object_mut())
+            {
+                g.insert("photo".into(), settings_json.clone());
+            }
+            Ok(())
+        });
+    match mutation {
+        Some(Ok(())) => {}
+        Some(Err(err)) => return Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, err)),
+        None => return Err(api_error(StatusCode::NOT_FOUND, "Job not found.")),
+    }
+    let job_after = state
+        .inner
+        .jobs
+        .get(&job_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Job not found."))?;
+    let cand_after = job_after
+        .candidates
+        .get(index)
+        .cloned()
+        .unwrap_or(Value::Null);
+    let material_path = cand_dir.join("material.json");
+    let mut material: Map<String, Value> = fs::read_to_string(&material_path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    material.insert("maps".into(), cand_after["maps"].clone());
+    material.insert("seam".into(), cand_after["seam"].clone());
+    material.insert("palette".into(), cand_after["palette"].clone());
+    material.insert("normal".into(), cand_after["normal"].clone());
+    material.insert("photo".into(), settings_json);
+    let text = serde_json::to_string_pretty(&Value::Object(material)).unwrap_or_default();
+    write_text_retry(&material_path, &text)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .inner
+        .jobs
+        .rebuild_archive(&job_id)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let public = state
+        .inner
+        .jobs
+        .public_job(&job_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Job not found."))?;
+    Ok(json_ok(public))
+}
+
+// ---------------------------------------------------------------------------
 // Live resize (PBR material + BG cutout)
 // ---------------------------------------------------------------------------
 
@@ -2442,6 +2790,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/health", get(health))
         .route("/api/jobs", get(list_jobs).post(create_job))
         .route("/api/jobs/{job_id}", get(get_job))
+        .route("/api/jobs/{job_id}/reference", get(job_reference))
         .route("/api/jobs/{job_id}/download", get(download_job))
         .route(
             "/api/jobs/{job_id}/candidates/{index}/palette-preview",
@@ -2484,6 +2833,12 @@ pub fn router(state: AppState) -> Router {
             post(resize_candidate),
         )
         .route("/api/bg/results/{result_id}/resize", post(resize_bg_result))
+        .route("/api/reference", post(stage_reference))
+        .route("/api/photo/preview", post(photo_preview))
+        .route(
+            "/api/jobs/{job_id}/candidates/{index}/photo-settings",
+            post(reapply_photo_settings),
+        )
         .route("/api/updates/status", get(updates_status))
         .route("/api/updates/check", post(updates_check))
         .route("/api/updates/install", post(updates_install))

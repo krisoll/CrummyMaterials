@@ -107,6 +107,8 @@
     tool: 'pbr',
     generationSize: 512,
     resizing: false,
+    photoPreviewMode: false,
+    photoReapplying: false,
     referenceFile: null,
     referenceUrl: null,
     referenceSource: null,
@@ -162,6 +164,11 @@
     'guidance', 'guidance-value', 'generate-btn', 'generate-label', 'form-error', 'output-summary',
     'generation-panel', 'photo-material-panel', 'generate-photo-btn', 'generate-photo-label', 'photo-form-error',
     'conditioning-eyebrow', 'conditioning-title',
+    'photo-settings-panel', 'photo-seam', 'photo-seam-value', 'photo-detail', 'photo-detail-value',
+    'photo-height-mix', 'photo-height-mix-value', 'photo-relief', 'photo-relief-value', 'photo-rough', 'photo-rough-value',
+    'photo-ao', 'photo-ao-value', 'photo-reset-settings', 'photo-tune-btn', 'photo-reapply-btn', 'photo-reapply-label',
+    'photo-preview-view', 'photo-preview-back', 'photo-preview-map', 'photo-preview-tile-toggle', 'photo-preview-tile',
+    'photo-preview-status', 'photo-preview-meta',
     'palette-file', 'palette-drop', 'palette-empty', 'palette-loaded', 'palette-swatches',
     'palette-name', 'palette-remove', 'palette-count', 'palette-controls', 'palette-pattern',
     'palette-scale', 'palette-scale-value', 'palette-strength', 'palette-strength-value',
@@ -341,6 +348,190 @@
     return !!(job && job.params && job.params.reference_mode === 'faithful');
   }
 
+  const PHOTO_DEFAULT_SETTINGS = {
+    seam_strength: 1.0, detail_radius: 3.0, height_mix: 0.55,
+    normal_strength: 4.0, roughness_base: 0.78, ao_strength: 0.75,
+  };
+  const photoPreview = { token: 0, timer: null, url: null, refId: null, refKey: null, refPromise: null };
+  const PHOTO_MAP_NAMES = { basecolor: 'Base Color', normal: 'Normal', height: 'Height', roughness: 'Roughness', ao: 'AO', orm: 'ORM', metallic: 'Metallic' };
+
+  function photoSettings() {
+    const num = (id, fallback) => { const v = Number(ui[id] && ui[id].value); return Number.isFinite(v) ? v : fallback; };
+    return {
+      seam_strength: Math.max(0, Math.min(1, num('photo-seam', 100) / 100)),
+      detail_radius: Math.max(1, Math.min(10, num('photo-detail', 3))),
+      height_mix: Math.max(0, Math.min(1, num('photo-height-mix', 55) / 100)),
+      normal_strength: Math.max(0, Math.min(10, num('photo-relief', 4))),
+      roughness_base: Math.max(0.05, Math.min(0.98, num('photo-rough', 78) / 100)),
+      ao_strength: Math.max(0, Math.min(1, num('photo-ao', 75) / 100)),
+    };
+  }
+
+  function updatePhotoSettingsLabels() {
+    const s = photoSettings();
+    ui['photo-seam-value'].textContent = `${Math.round(s.seam_strength * 100)}%`;
+    ui['photo-detail-value'].textContent = `${s.detail_radius}%`;
+    ui['photo-height-mix-value'].textContent = `${Math.round(s.height_mix * 100)}%`;
+    ui['photo-relief-value'].textContent = s.normal_strength.toFixed(2);
+    ui['photo-rough-value'].textContent = s.roughness_base.toFixed(2);
+    ui['photo-ao-value'].textContent = `${Math.round(s.ao_strength * 100)}%`;
+  }
+
+  function setPhotoSettings(settings) {
+    const s = Object.assign({}, PHOTO_DEFAULT_SETTINGS, settings || {});
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(Number(v)) ? Number(v) : lo));
+    ui['photo-seam'].value = String(Math.round(clamp(s.seam_strength, 0, 1) * 100));
+    ui['photo-detail'].value = String(clamp(s.detail_radius, 1, 10));
+    ui['photo-height-mix'].value = String(Math.round(clamp(s.height_mix, 0, 1) * 100));
+    ui['photo-relief'].value = String(clamp(s.normal_strength, 0, 10));
+    ui['photo-rough'].value = String(Math.round(clamp(s.roughness_base, 0.05, 0.98) * 100));
+    ui['photo-ao'].value = String(Math.round(clamp(s.ao_strength, 0, 1) * 100));
+    updatePhotoSettingsLabels();
+  }
+
+  function updatePhotoSettingsUI() {
+    const photo = isPhotoMaterialMode();
+    if (ui['photo-settings-panel']) ui['photo-settings-panel'].hidden = !photo;
+    const complete = !!(state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+    if (ui['photo-reapply-btn']) {
+      ui['photo-reapply-btn'].hidden = !photo || !complete;
+      ui['photo-reapply-btn'].disabled = !!state.photoReapplying;
+    }
+    if (ui['photo-tune-btn']) ui['photo-tune-btn'].disabled = !photo;
+  }
+
+  async function ensureLocalPhotoFile() {
+    if (state.referenceFile) return state.referenceFile;
+    const job = state.job;
+    if (isPhotoJob(job) && job.status === 'complete') {
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}/reference`, { cache: 'no-store' });
+        if (res.ok) {
+          const blob = await res.blob();
+          state.referenceFile = new File([blob], 'reference.png', { type: 'image/png', lastModified: Date.now() });
+          return state.referenceFile;
+        }
+      } catch (_) { /* ignore */ }
+    }
+    return null;
+  }
+
+  async function ensurePhotoReference() {
+    const file = await ensureLocalPhotoFile();
+    if (!file) return null;
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    if (photoPreview.refId && photoPreview.refKey === key) return photoPreview.refId;
+    if (photoPreview.refPromise && photoPreview.refKey === key) return photoPreview.refPromise;
+    photoPreview.refKey = key;
+    const promise = (async () => {
+      const fd = new FormData();
+      fd.append('file', file, file.name || 'reference.png');
+      const res = await fetch('/api/reference', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.id) throw new Error((data && data.detail) || 'Could not stage the photo for preview.');
+      photoPreview.refId = data.id;
+      return data.id;
+    })().finally(() => { if (photoPreview.refPromise === promise) photoPreview.refPromise = null; });
+    photoPreview.refPromise = promise;
+    return promise;
+  }
+
+  async function updatePhotoPreview() {
+    if (!isPhotoMaterialMode() || !state.photoPreviewMode) return;
+    const status = ui['photo-preview-status'];
+    const tileEl = ui['photo-preview-tile'];
+    const token = ++photoPreview.token;
+    status.textContent = 'Updating live preview...';
+    try {
+      const refId = await ensurePhotoReference();
+      if (token !== photoPreview.token) return;
+      if (!refId) {
+        tileEl.style.backgroundImage = '';
+        status.textContent = 'Add a source photo above to see the live seamless preview.';
+        return;
+      }
+      const tile = ui['photo-preview-tile-toggle'].getAttribute('aria-pressed') === 'true' ? 2 : 1;
+      const map = ui['photo-preview-map'].value || 'basecolor';
+      const res = await fetch('/api/photo/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference_id: refId, settings: photoSettings(), map, size: 512, tile }),
+      });
+      if (token !== photoPreview.token) return;
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `Preview failed (HTTP ${res.status}).`);
+      }
+      const blob = await res.blob();
+      if (token !== photoPreview.token) return;
+      if (photoPreview.url) URL.revokeObjectURL(photoPreview.url);
+      photoPreview.url = URL.createObjectURL(blob);
+      tileEl.style.backgroundImage = `url("${photoPreview.url}")`;
+      const count = map === 'basecolor' ? `seam strength ${Math.round(photoSettings().seam_strength * 100)}%` : `relief ${photoSettings().normal_strength.toFixed(2)}`;
+      status.textContent = `Live preview - ${PHOTO_MAP_NAMES[map] || map} - 512 px - ${tile === 2 ? '2 x 2 tiled (seam at center)' : '1 x 1'} - ${count}`;
+      ui['photo-preview-meta'].textContent = `Preview of "${(state.referenceFile && state.referenceFile.name) || 'reference photo'}" generated locally in Rust. No model run.`;
+    } catch (err) {
+      if (token !== photoPreview.token) return;
+      status.textContent = (err && err.message) ? err.message : 'Preview failed.';
+    }
+  }
+
+  function schedulePhotoPreview(delay = 120) {
+    clearTimeout(photoPreview.timer);
+    photoPreview.timer = setTimeout(updatePhotoPreview, delay);
+  }
+
+  function showPhotoPreviewView() {
+    state.photoPreviewMode = true;
+    const hasResult = !!(state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+    ui['photo-preview-view'].hidden = false;
+    ui['empty-state'].hidden = true;
+    ui['results'].hidden = true;
+    ui['progress-panel'].hidden = true;
+    ui['photo-preview-back'].hidden = !hasResult;
+    schedulePhotoPreview(0);
+  }
+
+  function photoPreviewBack() {
+    state.photoPreviewMode = false;
+    ui['photo-preview-view'].hidden = true;
+    if (state.job && isPhotoJob(state.job) && state.job.status === 'complete') showResults(state.job);
+    else showEmptyStage();
+  }
+
+  async function reapplyPhotoSettings() {
+    const job = state.job;
+    const cand = currentCandidate();
+    if (!job || !isPhotoJob(job) || job.status !== 'complete' || !cand || state.photoReapplying) return;
+    state.photoReapplying = true;
+    updatePhotoSettingsUI();
+    if (ui['photo-reapply-label']) ui['photo-reapply-label'].textContent = 'Applying...';
+    clearFormError();
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}/candidates/${state.selectedIndex}/photo-settings`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: photoSettings() }),
+      });
+      let data = null; try { data = await res.json(); } catch (_) { data = null; }
+      if (!res.ok) throw new Error(formatApiError(data, res.status));
+      if (!state.job || state.job.id !== job.id) return;
+      state.job = data;
+      state.photoPreviewMode = false;
+      ui['photo-preview-view'].hidden = true;
+      renderCandidateGrid();
+      renderDetail();
+      renderPaletteUI();
+      updatePaletteButtons();
+      refreshHistory();
+      showResults(data);
+      document.dispatchEvent(new CustomEvent('studio:dirty'));
+    } catch (err) {
+      showFormError((err && err.message) ? err.message : 'Could not re-apply settings.');
+    } finally {
+      state.photoReapplying = false;
+      if (ui['photo-reapply-label']) ui['photo-reapply-label'].textContent = 'Re-apply to material';
+      updatePhotoSettingsUI();
+    }
+  }
+
   async function refreshHistory() {
     try {
       const res = await fetch('/api/jobs', { cache: 'no-store' });
@@ -474,6 +665,20 @@
   function showEmptyStage() {
     ui.results.hidden = true;
     ui['progress-panel'].hidden = true;
+    if (state.tool === 'photo' && state.photoPreviewMode) {
+      const hasFile = !!state.referenceFile || !!(state.job && isPhotoJob(state.job));
+      if (hasFile) {
+        ui['empty-state'].hidden = true;
+        ui['photo-preview-view'].hidden = false;
+        ui['photo-preview-back'].hidden = !(state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+        schedulePhotoPreview(0);
+        return;
+      }
+      ui['empty-state'].hidden = false;
+      ui['photo-preview-view'].hidden = true;
+      return;
+    }
+    ui['photo-preview-view'].hidden = true;
     ui['empty-state'].hidden = false;
   }
 
@@ -509,6 +714,7 @@
 
   function showProgress(job) {
     ui['empty-state'].hidden = true;
+    ui['photo-preview-view'].hidden = true;
     ui.results.hidden = true;
     const panel = ui['progress-panel'];
     panel.hidden = false;
@@ -538,6 +744,7 @@
 
   function showJobError(message) {
     ui['empty-state'].hidden = true;
+    ui['photo-preview-view'].hidden = true;
     ui.results.hidden = true;
     const panel = ui['progress-panel'];
     panel.hidden = false;
@@ -685,6 +892,7 @@
     const requestedRender = faithful ? 512 : state.generationSize;
     form.append('render_size', String(requestedRender));
     form.append('size', String(requestedRender));
+    if (faithful) form.append('photo_settings', JSON.stringify(photoSettings()));
     form.append('tileable', 'true');
 
     state.activeJobId = 'submitting';
@@ -718,6 +926,8 @@
   // --------------------------------------------------------------- results
 
   function showResults(job) {
+    state.photoPreviewMode = false;
+    ui['photo-preview-view'].hidden = true;
     ui['progress-panel'].hidden = true;
     ui['progress-panel'].classList.remove('error');
     ui['empty-state'].hidden = true;
@@ -845,6 +1055,8 @@
     ui['selected-candidate-title'].textContent = candidateTitle(cand);
     if (!MAP_BY_KEY[state.mapKey]) state.mapKey = 'basecolor';
     updateResultMeta(state.job);
+    if (isPhotoMaterialMode() && cand.generator && cand.generator.photo) setPhotoSettings(cand.generator.photo);
+    updatePhotoSettingsUI();
     syncSizeUI(candidateSize(cand));
     renderMapTabs(cand);
     renderMapStage(cand);
@@ -992,6 +1204,8 @@
     if (ui['conditioning-title']) ui['conditioning-title'].textContent = photo ? 'Source photo' : 'Conditioning';
     if (ui['conditioning-eyebrow']) ui['conditioning-eyebrow'].textContent = photo ? 'PHOTO' : '01';
     document.body.classList.toggle('tool-photo', photo);
+    if (!photo) { state.photoPreviewMode = false; if (ui['photo-preview-view']) ui['photo-preview-view'].hidden = true; }
+    updatePhotoSettingsUI();
     updateOutputSummary();
   }
 
@@ -1016,7 +1230,7 @@
         state.selectedIndex = 0;
         if (state.job && state.job.status === 'complete') showResults(state.job);
         else if (state.job && (state.job.status === 'queued' || state.job.status === 'running')) startPolling(state.job);
-        else showEmptyStage();
+        else { if (next === 'photo' && state.referenceFile) state.photoPreviewMode = true; showEmptyStage(); }
       }
     }
     renderHistory();
@@ -1198,6 +1412,8 @@
     ui['reference-name'].removeAttribute('title');
     ui['dropzone-empty'].hidden = false;
     ui['dropzone-preview'].hidden = true;
+    photoPreview.refId = null; photoPreview.refKey = null; photoPreview.refPromise = null;
+    if (state.tool === 'photo') { state.photoPreviewMode = false; if (ui['photo-preview-tile']) ui['photo-preview-tile'].style.backgroundImage = ''; showEmptyStage(); }
   }
 
   async function handleReferenceFile(file) {
@@ -2864,6 +3080,7 @@
       : `Square ${result.crop.size} × ${result.crop.size} px crop (source ${c.source.width} × ${c.source.height} px)`;
     ui['dropzone-empty'].hidden = true;
     ui['dropzone-preview'].hidden = false;
+    if (isPhotoMaterialMode()) { state.photoPreviewMode = true; showPhotoPreviewView(); }
     closeCropEditor(true);
   }
 
@@ -3057,6 +3274,22 @@
     // Submit
     ui['generate-btn'].addEventListener('click', submitJob);
     ui['generate-photo-btn'].addEventListener('click', submitJob);
+    for (const id of ['photo-seam', 'photo-detail', 'photo-height-mix', 'photo-relief', 'photo-rough', 'photo-ao']) {
+      ui[id].addEventListener('input', () => { updatePhotoSettingsLabels(); if (state.photoPreviewMode) schedulePhotoPreview(); });
+    }
+    ui['photo-reset-settings'].addEventListener('click', () => { setPhotoSettings(PHOTO_DEFAULT_SETTINGS); if (state.photoPreviewMode) schedulePhotoPreview(0); });
+    ui['photo-tune-btn'].addEventListener('click', () => { if (isPhotoMaterialMode()) showPhotoPreviewView(); });
+    ui['photo-reapply-btn'].addEventListener('click', reapplyPhotoSettings);
+    ui['photo-preview-back'].addEventListener('click', photoPreviewBack);
+    ui['photo-preview-map'].addEventListener('change', () => { if (state.photoPreviewMode) schedulePhotoPreview(0); });
+    ui['photo-preview-tile-toggle'].addEventListener('click', () => {
+      const btn = ui['photo-preview-tile-toggle'];
+      const on = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.classList.toggle('active', on);
+      btn.innerHTML = on ? '2 &times; 2' : '1 &times; 1';
+      if (state.photoPreviewMode) schedulePhotoPreview(0);
+    });
     for (const input of [ui.prompt, ui['negative-prompt']]) {
       input.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -3719,6 +3952,7 @@ void main() {
     syncSizeUI(DEFAULT_SIZE);
     setPromptMode('text');
     setReferenceMode('ai');
+    setPhotoSettings(PHOTO_DEFAULT_SETTINGS);
     updateGuidanceUI();
     renderPaletteUI();
 

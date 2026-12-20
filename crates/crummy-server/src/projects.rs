@@ -37,6 +37,10 @@ pub fn cleanup_cache(paths: &Paths) {
     if paths.bg_output_is_cache {
         let _ = clear_directory(&paths.bg_output_dir);
     }
+    let refs = paths.cache_root.join("references");
+    if refs.is_dir() {
+        let _ = fs::remove_dir_all(&refs);
+    }
 }
 
 /// Clear a workspace's session cache (used by New Project / Open Project).

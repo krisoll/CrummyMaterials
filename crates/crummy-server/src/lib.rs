@@ -10,6 +10,7 @@ pub mod config;
 pub mod jobs;
 pub mod material_export;
 pub mod palette;
+pub mod photo;
 pub mod postprocess;
 pub mod projects;
 pub mod updates;

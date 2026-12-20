@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.16.1)
+## Rust + Tauri app (0.17.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -101,9 +101,13 @@ after closing the app unless you explicitly save or export it.
   explicit persistent overrides for tests or reference setups; when set, those
   folders are not treated as cache and are never auto-cleared.
 
-### Generation resolution vs output resize (0.16.1)
+### Generation resolution vs output resize (0.17.0)
 
 Texture Generator now chooses a **Generation resolution** (512 native, 768 or 1024 patched) that only affects the StableMaterials render. Every candidate keeps untouched native maps in `.native/` and starts at that native size. **Output size** buttons in the inspector (64?2048) resize the finished material live from those originals, re-derive normals/AO/ORM and seam scores, and re-apply/dither the active palette at the new size; the model is not re-run and repeated resizes never compound. Job ZIPs exclude `.native`/`.source`; `.crummy` projects include them so resizing still works after reopening. Background Remover cutouts get a non-destructive **Output size** selector (longest side; original preserved, palette/edges re-applied after resize). In the crop editor, 256/512/1024 now resample a cached high-resolution perspective warp instead of re-warping each time.
+
+### Real-time seamless settings (0.17.0)
+
+Photo Material exposes a **Seamless settings** panel with live 2 x 2 tiled viewport preview: seam strength (0-100%), detail radius (1-10%), height mix, relief / normal strength, roughness base and AO strength. The preview is computed locally in Rust (`crates/crummy-server/src/photo.rs`: FFT periodic+smooth, periodic blurs, map derivation) through `POST /api/reference` + `POST /api/photo/preview`, so slider changes update the viewport without running the model or using the GPU worker. **Create seamless material** sends the current settings with the job, and faithful Photo Material jobs are now produced entirely by the same Rust pipeline (no Python worker involvement), so preview and final material match pixel-for-pixel. After a material exists, **Tune preview** opens the viewport preview from the stored reference photo, and **Re-apply to material** (`POST /api/jobs/{id}/candidates/{index}/photo-settings`) rebuilds the selected material in place with the new settings, preserving its output size and re-dithering the active palette. Settings are stored in job params, manifests and `material.json`.
 
 ### Auto-update (0.15.0)
 
@@ -136,7 +140,7 @@ Notes:
 - 0.15.1 raises local image upload limits to 256 MB (reference and Background
   Remover) and disables Tauri's native drop handler so OS file drag-and-drop
   reaches the web UI in the desktop window.
-- 0.16.1 moves the *Photo as base color* pipeline out of Texture Generator into
+- 0.17.0 moves the *Photo as base color* pipeline out of Texture Generator into
   its own sidebar tool, **Photo Material** (rail item / `Tools > Photo Material`
   / key `3`). It has its own workspace: a source-photo upload and crop panel, a
   focused **Create seamless material** action card (no AI mode, seeds, steps,
@@ -232,7 +236,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.16.1 Rust app
+### Known gaps in the 0.17.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -911,7 +915,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.16.1.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.17.0.zip
 ```
 
 ## Notes and limitations
