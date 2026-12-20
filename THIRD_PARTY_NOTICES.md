@@ -62,3 +62,24 @@ wheels separately). Notable packages used by the Background Remover tab:
   modeling code.
 - **Pillow** (HPND), **numpy** (BSD-3-Clause), **FastAPI** (MIT),
   **uvicorn** (BSD-3-Clause).
+
+## Rust desktop/headless runtime (Cargo workspace)
+
+The Rust server and Tauri shell statically link open-source crates declared in
+`Cargo.lock`. Notable components:
+
+- **Tauri** and **WRY/TAO** (Apache-2.0 or MIT) — native WebView2 desktop window.
+- **Axum**, **Tokio**, **Tower/Hyper** (MIT) — local HTTP server.
+- **image**, **png** (MIT or Apache-2.0), **zip** (MIT), **serde/serde_json**
+  (MIT or Apache-2.0), **chrono** (MIT or Apache-2.0), **rand** (MIT or
+  Apache-2.0), **form_urlencoded** (MIT or Apache-2.0).
+- **uv** (Apache-2.0 or MIT), downloaded on first run of an installed desktop
+  copy to provision the Python worker environment. It is not bundled in this
+  repository.
+
+The Rust executable embeds the same frontend HTML/CSS/JS from `app/static/`,
+the Blender add-on sources from `blender_addon/`, and the Python GPU worker
+bootstrapper (which reuses the Python modules in `app/`). No model weights are
+embedded. On first run, the worker downloads the same pinned StableMaterials
+and RMBG-2.0 snapshots described above from Hugging Face; their licenses and
+non-redistribution terms are unchanged.

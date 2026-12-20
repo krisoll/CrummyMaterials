@@ -9,3 +9,4 @@ dist/
 target/
 *.zip
 .env
+src-tauri/gen/

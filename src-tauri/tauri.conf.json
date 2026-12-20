@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CrummyMaterials",
+  "version": "0.12.0",
+  "identifier": "com.crummymaterials.desktop",
+  "build": {
+    "frontendDist": "../app/static"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Local PBR texture generator, background remover and Blender loader",
+    "longDescription": "CrummyMaterials combines local StableMaterials PBR texture generation, RMBG-2.0 background removal, live palette reduction, a perspective crop editor and a Blender 5.2 loader add-on. No cloud services and no telemetry.",
+    "category": "DeveloperTool",
+    "publisher": "CrummyMaterials",
+    "copyright": "GPL-3.0-or-later"
+  }
+}

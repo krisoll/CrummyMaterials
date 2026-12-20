@@ -1,7 +1,7 @@
 # CrummyMaterials
 
 A local creative workbench with two independent tools that share only the
-local FastAPI server and GPU, plus a Blender 5.2 add-on that talks to them:
+local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 1. **Texture Generator** — a small-texture PBR material generator built on
    [StableMaterials](https://huggingface.co/gvecchio/StableMaterials).
@@ -12,6 +12,99 @@ local FastAPI server and GPU, plus a Blender 5.2 add-on that talks to them:
    (with palette edits already applied) into Blender.
 
 Switch tools with the tabs in the top-left of the header.
+
+## Rust + Tauri app (0.12.0)
+
+The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
+window. The original Python FastAPI app remains in `app/` as the reference
+implementation and supplies the GPU worker modules. Git repository:
+<https://github.com/krisoll/local-studio>.
+
+| Piece | Where | Role |
+| --- | --- | --- |
+| HTTP server | `crates/crummy-server/` | Axum API compatible with the Python server: jobs, manifests, ZIPs, palette parsing/reduction/dithering, Background Remover storage/edge refinement, Blender add-on packaging, static UI, worker bridge |
+| Desktop shell | `src-tauri/` | Starts the Rust server in-process and opens `http://127.0.0.1:<port>/` in a Tauri WebView2 window (first free port from 8765) |
+| Frontend | `app/static/` | The same plain HTML/CSS/JS UI, embedded in the Rust executable — no Node, no frontend build step |
+| GPU worker | `worker/crummy_worker.py` | Local Python sidecar for StableMaterials and RMBG-2.0 inference (StableMaterials has no Rust/ONNX export, so quality and Standard/LCM behavior stay identical). Also embedded in the Rust executable. |
+| Reference app | `app/` + `run.ps1` / `install.ps1` | Original FastAPI server, still runnable and used by the Python tests |
+
+The Rust palette engine is verified pixel-for-pixel against the Python
+reference (CIELAB nearest-two lookup, Bayer 4/8, dots, deterministic noise,
+scale, strength and seamless phase selection). The Rust server also passes
+pixel-parity checks for Background Remover mask erosion and palette reduction.
+
+### Run from the checkout
+
+```powershell
+# headless server on http://127.0.0.1:8765 (omit --no-open to launch the browser)
+cargo run -p crummy-server -- --port 8765 --no-open
+
+# unit tests (palette parity, PAL parsers, patterns)
+cargo test -p crummy-server
+
+# native desktop window (debug)
+cargo build -p crummy-materials
+.\target\debug\crummy-materials.exe
+```
+
+In a source checkout the Rust server reuses `.venv`, `models/`, `outputs/` and
+`bg_outputs/`, so existing jobs and model downloads are picked up immediately.
+Set `CRUMMY_PYTHON` to use a different Python environment.
+
+### Build Windows installers
+
+Install the Tauri CLI once (`cargo install tauri-cli --version "^2" --locked`),
+then from the repository root:
+
+```powershell
+cargo tauri build
+```
+
+Installers are written to `target\release\bundle\` (NSIS `*-setup.exe` and
+MSI). Pushing a tag such as `v0.12.0` runs
+`.github/workflows/release.yml`, which runs the Rust tests, builds the
+installers on Windows, and publishes them to
+[GitHub Releases](https://github.com/krisoll/local-studio/releases). Updates
+are distributed from that repository/releases page (`git pull` for source
+users, download the new installer for desktop users).
+
+### First run of the installed desktop app
+
+An installed copy has no checkout `.venv` or `models\` folder. On first launch
+the Rust server provisions everything locally under
+`%LOCALAPPDATA%\CrummyMaterialsData\` (nothing is bundled in the installer):
+
+1. extracts the embedded worker (`%LOCALAPPDATA%\CrummyMaterialsData\worker\<version>\`);
+2. downloads `uv` and creates a Python 3.10 worker environment in
+   `worker-venv\`, installing PyTorch 2.5.1 (CUDA 12.4) and `requirements.txt`;
+3. the GPU worker downloads the pinned StableMaterials snapshot (~8.3 GB,
+   resumable) into `models\StableMaterials` and loads it;
+4. use **Download model** in the Background Remover tab for the pinned
+   RMBG-2.0 weights (~0.85 GB, non-commercial license).
+
+Setup progress is written to
+`%LOCALAPPDATA%\CrummyMaterialsData\logs\worker-setup.log`; the UI polls
+`/api/health` and shows **Loading StableMaterials…** until the generation
+model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
+`CRUMMY_BG_MODEL_DIR`, `CRUMMY_OUTPUT_DIR`, `CRUMMY_BG_OUTPUT_DIR`,
+`CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
+Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
+
+### Known gaps in the 0.12.0 Rust app
+
+- The Background Remover's initial `remove_background_components` inference
+  and model download still run in the Python worker. Moving RMBG-2.0 itself to
+  Rust ONNX is the next planned step; the Rust store, edge refinement, palette
+  engine, thumbnails and archives are already native.
+- Gaussian feathering in Rust uses a clamped separable kernel; mask erosion,
+  cutout composition and palette reduction match the Python reference exactly.
+- In-app automatic update download is not wired yet; GitHub Releases publishes
+  the installers for manual upgrade.
+
+---
+
+The rest of this document describes the shared behavior and the Python
+reference server.
 
 ## Texture Generator
 
@@ -315,7 +408,7 @@ on the same computer; no model weights or PyTorch are needed inside Blender.
 
 Add-on preferences (Edit → Preferences → Add-ons → CrummyMaterials) set the
 **Server URL**, **Cache folder** (default:
-`%LOCALAPPDATA%\CrummyMaterials\blender_cache`), material-loading defaults
+`%LOCALAPPDATA%\CrummyMaterialsData\blender_cache`), material-loading defaults
 (assign to selected object, mark as asset, pack supporting maps) and
 material-graph defaults (AO multiply, normal strength, height usage, bump
 strength/distance, displacement scale). Loaded maps and cutouts are cached in

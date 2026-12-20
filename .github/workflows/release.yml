@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+
+      - name: Run Rust server tests
+        run: cargo test -p crummy-server --locked
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build installers and publish GitHub Release
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "CrummyMaterials ${{ github.ref_name }}"
+          releaseBody: |
+            Windows installers for CrummyMaterials ${{ github.ref_name }}.
+
+            The installer contains the native Tauri window and the Rust server (API, jobs, palette reduction, Background Remover store, Blender add-on packaging). Model weights are not bundled: the Python GPU worker environment and pinned StableMaterials / RMBG-2.0 snapshots are provisioned locally on first use, matching the licenses of the upstream models.
+
+            See the README for setup and the portable `crummy-server` command.
+          releaseDraft: false
+          prerelease: false
+          projectPath: "."
+          tauriScript: "cargo tauri"

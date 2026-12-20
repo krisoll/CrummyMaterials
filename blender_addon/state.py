@@ -47,7 +47,7 @@ def reset_runtime() -> None:
 def default_cache_dir() -> Path:
     if sys.platform.startswith("win"):
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "CrummyMaterials" / "blender_cache"
+        return Path(base) / "CrummyMaterialsData" / "blender_cache"
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(base) / "crummy" / "blender_cache"
 
