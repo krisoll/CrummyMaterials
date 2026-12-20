@@ -38,10 +38,11 @@
   const PROJECT_STORE_KEY = 'crummy.projects.v1';
   const PROJECT_DEFAULTS = {
     pbr: { name: 'Untitled material', path: null },
+    photo: { name: 'Untitled photo material', path: null },
     bg: { name: 'Untitled cutout', path: null },
   };
   let projectInfo = loadProjects();
-  const projectDirty = { pbr: false, bg: false };
+  const projectDirty = { pbr: false, photo: false, bg: false };
   let exportFallback = false;
   let dirtyWatcherReady = false;
   let prevResultsHidden = true;
@@ -70,7 +71,10 @@
 
   function activeTool() {
     const bg = document.getElementById('tool-bg');
-    return bg && !bg.hidden ? 'bg' : 'pbr';
+    if (bg && !bg.hidden) return 'bg';
+    const photoTab = document.getElementById('tab-photo');
+    if (photoTab && photoTab.classList.contains('active')) return 'photo';
+    return 'pbr';
   }
 
   // ---------------------------------------------------------------- projects
@@ -80,10 +84,11 @@
       const raw = JSON.parse(localStorage.getItem(PROJECT_STORE_KEY) || '{}');
       return {
         pbr: { ...PROJECT_DEFAULTS.pbr, ...(raw.pbr || {}) },
+        photo: { ...PROJECT_DEFAULTS.photo, ...(raw.photo || {}) },
         bg: { ...PROJECT_DEFAULTS.bg, ...(raw.bg || {}) },
       };
     } catch (_) {
-      return { pbr: { ...PROJECT_DEFAULTS.pbr }, bg: { ...PROJECT_DEFAULTS.bg } };
+      return { pbr: { ...PROJECT_DEFAULTS.pbr }, photo: { ...PROJECT_DEFAULTS.photo }, bg: { ...PROJECT_DEFAULTS.bg } };
     }
   }
 
@@ -99,7 +104,7 @@
     const chip = document.getElementById('project-chip');
     const info = projectInfo[tool] || PROJECT_DEFAULTS[tool];
     if (nameEl) nameEl.textContent = info.name || PROJECT_DEFAULTS[tool].name;
-    if (kindEl) kindEl.textContent = tool === 'bg' ? 'BG' : 'PBR';
+    if (kindEl) kindEl.textContent = tool === 'bg' ? 'BG' : tool === 'photo' ? 'PHOTO' : 'PBR';
     if (dot) dot.classList.toggle('dirty', !!projectDirty[tool]);
     if (chip) {
       const where = info.path || 'Temporary session - save as a .crummy project to keep it';
@@ -130,9 +135,9 @@
       prevBgWorkingHidden = bgWorkingHidden;
       return;
     }
-    if (prevProgressHidden && !progressHidden) markDirty('pbr');
+    if (prevProgressHidden && !progressHidden) markDirty(activeTool() === 'photo' ? 'photo' : 'pbr');
     if (prevBgWorkingHidden && !bgWorkingHidden) markDirty('bg');
-    if (prevResultsHidden && !resultsHidden) markDirty('pbr');
+    if (prevResultsHidden && !resultsHidden) markDirty(activeTool() === 'photo' ? 'photo' : 'pbr');
     if (prevBgViewHidden && !bgHidden) markDirty('bg');
     prevResultsHidden = resultsHidden;
     prevBgViewHidden = bgHidden;
@@ -156,12 +161,18 @@
   }
 
   function defaultProjectName(tool) {
-    return tool === 'bg' ? PROJECT_DEFAULTS.bg.name : PROJECT_DEFAULTS.pbr.name;
+    return (PROJECT_DEFAULTS[tool] || PROJECT_DEFAULTS.pbr).name;
+  }
+
+  function serverProjectKind(tool) {
+    return tool === 'bg' ? 'bg' : 'pbr';
   }
 
   function reloadTool(tool) {
     if (tool === 'bg') {
       location.hash = '#background-remover';
+    } else if (tool === 'photo') {
+      location.hash = '#photo-material';
     } else {
       history.replaceState(null, '', location.pathname + location.search);
     }
@@ -169,13 +180,13 @@
   }
 
   function confirmDiscard(message) {
-    return !projectDirty.pbr && !projectDirty.bg ? true : window.confirm(message);
+    return !projectDirty.pbr && !projectDirty.photo && !projectDirty.bg ? true : window.confirm(message);
   }
 
   async function projectNew() {
     const tool = activeTool();
     if (!confirmDiscard('Discard unsaved changes in this workspace and start a new project?')) return;
-    const { res, data } = await postJson('/api/projects/new', { kind: tool });
+    const { res, data } = await postJson('/api/projects/new', { kind: serverProjectKind(tool) });
     if (!res || !res.ok) {
       toast(data && data.detail ? data.detail : 'New projects are available in the desktop app.');
       return;
@@ -196,17 +207,18 @@
     }
     if (!data || !data.opened || !data.project) return;
     const info = data.project;
-    projectInfo[info.kind] = { name: info.name, path: info.path };
-    projectDirty[info.kind] = false;
+    const targetTool = info.kind === 'bg' ? 'bg' : (activeTool() === 'photo' ? 'photo' : 'pbr');
+    projectInfo[targetTool] = { name: info.name, path: info.path };
+    projectDirty[targetTool] = false;
     saveProjects();
     toast(`Opened project: ${info.name}`);
-    reloadTool(info.kind);
+    reloadTool(targetTool);
   }
 
   async function projectSave(saveAs) {
     const tool = activeTool();
     const info = projectInfo[tool] || PROJECT_DEFAULTS[tool];
-    const body = { kind: tool, name: info.name };
+    const body = { kind: serverProjectKind(tool), name: info.name };
     if (!saveAs && info.path) body.path = info.path;
     const { res, data } = await postJson('/api/projects/save', body);
     if (!res || !res.ok) {
@@ -265,7 +277,7 @@
 
   async function exportSelected() {
     const tool = activeTool();
-    if (tool === 'pbr') {
+    if (tool !== 'bg') {
       const handled = await exportPbrNative();
       if (!handled) { const link = document.getElementById('download-zip'); if (link) link.click(); }
     } else {
@@ -342,7 +354,7 @@
   }
 
   function hasDownloadSelection() {
-    const id = activeTool() === 'pbr' ? 'download-zip' : 'bg-download-zip';
+    const id = activeTool() === 'bg' ? 'bg-download-zip' : 'download-zip';
     const link = document.getElementById(id);
     if (!link || link.hidden) return false;
     const href = link.getAttribute('href') || '';
@@ -350,7 +362,7 @@
   }
 
   function updateMenuAvailability() {
-    const pbr = activeTool() === 'pbr';
+    const pbr = activeTool() !== 'bg';
     const dl = document.getElementById(pbr ? 'download-zip' : 'bg-download-zip');
     const available = hasDownloadSelection();
     for (const item of document.querySelectorAll('[data-command="file.download"], [data-command="file.copy-folder"]')) {
@@ -399,7 +411,7 @@
   }
 
   function selectedJobId() {
-    if (activeTool() === 'pbr') {
+    if (activeTool() !== 'bg') {
       const link = document.getElementById('download-zip');
       const href = link ? link.getAttribute('href') || '' : '';
       const m = href.match(/\/api\/jobs\/([^/]+)\/download/);
@@ -494,6 +506,7 @@
         prefs = { ...DEFAULTS }; savePrefs(); applyPrefs(); toast('Layout reset');
         break;
       case 'tool.pbr': { const b = document.getElementById('tab-pbr'); if (b) b.click(); break; }
+      case 'tool.photo': { const b = document.getElementById('tab-photo'); if (b) b.click(); break; }
       case 'tool.bg': { const b = document.getElementById('tab-bg'); if (b) b.click(); break; }
       case 'tool.addon': {
         const link = document.getElementById('blender-addon-link');
@@ -677,7 +690,7 @@
     let label = 'Ready';
     let percent = 0;
     let active = false;
-    if (tool === 'pbr') {
+    if (tool !== 'bg') {
       const panel = document.getElementById('progress-panel');
       const results = document.getElementById('results');
       if (panel && !panel.hidden) {
@@ -747,8 +760,13 @@
       });
     }
     const tabPbr = document.getElementById('tab-pbr');
+    const tabPhoto = document.getElementById('tab-photo');
     const tabBg = document.getElementById('tab-bg');
-    for (const tab of [tabPbr, tabBg]) {
+    document.addEventListener('studio:tool-changed', () => {
+      cachedHealth = null;
+      setTimeout(() => { refreshStatusBar(); updateProjectChip(); }, 100);
+    });
+    for (const tab of [tabPbr, tabPhoto, tabBg]) {
       if (tab) tab.addEventListener('click', () => {
         cachedHealth = null;
         setTimeout(() => { refreshStatusBar(); updateProjectChip(); }, 100);
@@ -826,6 +844,7 @@
       if (event.key === '?') { event.preventDefault(); openShortcuts(); return; }
       if (key === '1') { runCommand('tool.pbr'); return; }
       if (key === '2') { runCommand('tool.bg'); return; }
+      if (key === '3') { runCommand('tool.photo'); return; }
       if (key === '[') { runCommand('view.toggle-left'); return; }
       if (key === ']') { runCommand('view.toggle-right'); return; }
       if (key === 't') { toggleTiling(); return; }

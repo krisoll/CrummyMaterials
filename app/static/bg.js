@@ -51,7 +51,7 @@
   };
 
   const IDS = [
-    'tab-pbr', 'tab-bg', 'tool-pbr', 'tool-bg',
+    'tab-pbr', 'tab-photo', 'tab-bg', 'tool-pbr', 'tool-bg',
     'model-pill', 'bg-model-pill', 'bg-model-dot', 'bg-model-pill-text',
     'bg-drop', 'bg-file', 'bg-drop-empty', 'bg-drop-loaded', 'bg-input-thumb',
     'bg-file-name', 'bg-clear-file', 'bg-remove-btn', 'bg-remove-label',
@@ -1396,23 +1396,28 @@
   }
 
   function setTool(tool, { fromHash = false } = {}) {
-    const isBg = tool === 'bg';
-    state.tool = isBg ? 'bg' : 'pbr';
+    const normalized = tool === 'bg' ? 'bg' : tool === 'photo' ? 'photo' : 'pbr';
+    const isBg = normalized === 'bg';
+    const isPhoto = normalized === 'photo';
+    state.tool = normalized;
     ui['tool-pbr'].hidden = isBg;
     ui['tool-bg'].hidden = !isBg;
-    for (const [key, btn] of [['pbr', ui['tab-pbr']], ['bg', ui['tab-bg']]]) {
-      const on = key === state.tool;
+    for (const [key, btn] of [['pbr', ui['tab-pbr']], ['photo', ui['tab-photo']], ['bg', ui['tab-bg']]]) {
+      if (!btn) continue;
+      const on = key === normalized;
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
       btn.tabIndex = on ? 0 : -1;
     }
     ui['model-pill'].hidden = isBg;
     ui['bg-model-pill'].hidden = !isBg;
-    document.title = isBg
-      ? 'Background Remover — CrummyMaterials'
-      : 'CrummyMaterials — Texture Generator';
+    document.title = normalized === 'bg'
+      ? 'Background Remover - CrummyMaterials'
+      : normalized === 'photo'
+        ? 'Photo Material - CrummyMaterials'
+        : 'CrummyMaterials - Texture Generator';
     if (!fromHash) {
-      const hash = isBg ? '#background-remover' : '';
+      const hash = normalized === 'bg' ? '#background-remover' : normalized === 'photo' ? '#photo-material' : '';
       try {
         history.replaceState(null, '', location.pathname + location.search + hash);
       } catch (_) {
@@ -1425,6 +1430,7 @@
       clearTimeout(state.statusTimer);
       state.statusTimer = null;
     }
+    document.dispatchEvent(new CustomEvent('studio:tool-changed', { detail: { tool: normalized } }));
     window.dispatchEvent(new Event('resize'));
   }
 
@@ -1432,21 +1438,22 @@
 
   function bind() {
     // Tabs
-    for (const btn of [ui['tab-pbr'], ui['tab-bg']]) {
+    const toolTabs = [ui['tab-pbr'], ui['tab-photo'], ui['tab-bg']].filter(Boolean);
+    for (const btn of toolTabs) {
       btn.addEventListener('click', () => setTool(btn.dataset.tool));
       btn.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
-        const other = btn === ui['tab-pbr'] ? ui['tab-bg'] : ui['tab-pbr'];
-        setTool(other.dataset.tool);
-        other.focus();
+        const idx = toolTabs.indexOf(btn);
+        const next = toolTabs[(idx + (e.key === 'ArrowRight' ? 1 : toolTabs.length - 1)) % toolTabs.length];
+        setTool(next.dataset.tool);
+        next.focus();
       });
     }
     window.addEventListener('hashchange', () => {
-      const wantBg = location.hash === '#background-remover';
-      const want = wantBg ? 'bg' : 'pbr';
+      const want = location.hash === '#background-remover' ? 'bg' : location.hash === '#photo-material' ? 'photo' : 'pbr';
       if (want !== state.tool) setTool(want, { fromHash: true });
-      if (wantBg) bgOnShow();
+      if (want === 'bg') bgOnShow();
     });
 
     // Upload / drop / paste
@@ -1658,8 +1665,8 @@
     renderMain();
     renderRemoveControls();
     renderHistory();
-    const openBg = location.hash === '#background-remover';
-    setTool(openBg ? 'bg' : 'pbr', { fromHash: true });
+    const openTool = location.hash === '#background-remover' ? 'bg' : location.hash === '#photo-material' ? 'photo' : 'pbr';
+    setTool(openTool, { fromHash: true });
   }
 
   if (document.readyState === 'loading') {

@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "crummy_materials_blender"
-version = "0.16.0"
+version = "0.16.1"
 name = "CrummyMaterials"
 tagline = "Generate PBR materials and remove backgrounds locally"
 maintainer = "CrummyMaterials"

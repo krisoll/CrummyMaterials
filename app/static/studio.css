@@ -329,7 +329,20 @@ body {
 }
 
 .tool-rail .tool-tab[data-tool="pbr"]::before { content: "◈"; }
+.tool-rail .tool-tab[data-tool="photo"]::before { content: "◉"; }
 .tool-rail .tool-tab[data-tool="bg"]::before { content: "✂"; }
+
+/* Photo Material tool: the shared PBR workspace shows only the source photo
+   panel, the focused Create seamless material card, results and palette. */
+body.tool-photo #prompt-mode-tabs,
+body.tool-photo #reference-mode > .note,
+body.tool-photo #conditioning-panel .advanced {
+  display: none !important;
+}
+
+body.tool-photo #reference-mode {
+  display: block;
+}
 
 .tool-rail .tool-tab:hover {
   color: var(--text);
@@ -696,6 +709,35 @@ body.is-resizing img {
   margin-top: 7px;
   padding: 7px 9px;
   font-size: 11px;
+}
+
+.photo-material-panel .photo-material-lede {
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.photo-material-maps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+
+.photo-material-maps span {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font: 600 9px var(--mono);
+  letter-spacing: 0.03em;
+}
+
+.photo-material-panel .primary-btn {
+  width: 100%;
+  margin-top: 2px;
 }
 
 /* --------------------------------------------------------------- right dock */

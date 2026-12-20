@@ -49,6 +49,7 @@
             <button type="button" class="menu-button" data-menu="tools" aria-haspopup="true" aria-expanded="false">Tools</button>
             <div class="menu-popup" id="menu-tools" role="menu" hidden>
               <button type="button" class="menu-item" role="menuitem" data-command="tool.pbr"><span>Texture Generator</span><kbd>1</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="tool.photo"><span>Photo Material</span><kbd>3</kbd></button>
               <button type="button" class="menu-item" role="menuitem" data-command="tool.bg"><span>Background Remover</span><kbd>2</kbd></button>
               <div class="menu-sep" role="separator"></div>
               <button type="button" class="menu-item" role="menuitem" data-command="tool.addon"><span>Install Blender 5.2 add-on</span></button>
@@ -91,7 +92,8 @@
     <aside class="tool-rail" aria-label="Tools">
       <nav class="tool-tabs" role="tablist" aria-label="Tools">
           <button type="button" class="tool-tab active" id="tab-pbr" role="tab" aria-selected="true" aria-controls="tool-pbr" data-tool="pbr">Texture Generator</button>
-          <button type="button" class="tool-tab" id="tab-bg" role="tab" aria-selected="false" aria-controls="tool-bg" data-tool="bg">Background Remover</button>
+          <button type="button" class="tool-tab" id="tab-photo" role="tab" aria-selected="false" aria-controls="tool-pbr" data-tool="photo" title="Create a seamless PBR material from a photo - no AI render">Photo Material</button>
+        <button type="button" class="tool-tab" id="tab-bg" role="tab" aria-selected="false" aria-controls="tool-bg" data-tool="bg">Background Remover</button>
         </nav>
       <div class="rail-spacer"></div>
       <button type="button" class="rail-help" data-command="help.shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button>
@@ -101,10 +103,10 @@
     <div id="tool-pbr" class="tool-view" role="tabpanel" aria-labelledby="tab-pbr">
     <div class="workspace">
       <aside class="sidebar">
-        <section class="panel">
+        <section class="panel" id="conditioning-panel">
           <div class="panel-head">
-            <span class="eyebrow">01</span>
-            <h2>Conditioning</h2>
+            <span class="eyebrow" id="conditioning-eyebrow">01</span>
+            <h2 id="conditioning-title">Conditioning</h2>
           </div>
 
           <div class="segmented" id="prompt-mode-tabs" role="tablist" aria-label="Conditioning mode">
@@ -139,14 +141,6 @@
                 </div>
               </div>
             </div>
-            <div class="field reference-style-field">
-              <span class="field-label">Reference output</span>
-              <div class="segmented small" id="reference-style-tabs" role="tablist" aria-label="Reference output">
-                <button type="button" class="seg-btn active" data-reference-mode="ai" aria-selected="true">AI material</button>
-                <button type="button" class="seg-btn" data-reference-mode="faithful" aria-selected="false">Photo as base color</button>
-              </div>
-              <p class="reference-style-note" id="reference-style-note" hidden></p>
-            </div>
             <div class="field reference-guide-field" id="reference-guide-field">
               <label class="field-label" for="reference-prompt">Text guidance <span class="value">optional</span></label>
               <textarea id="reference-prompt" rows="2" maxlength="2000"
@@ -157,7 +151,7 @@
               <input type="range" id="reference-strength" min="0" max="100" step="5" value="35" aria-label="Text guidance strength">
               <p class="reference-strength-note" id="reference-strength-note">Standard mode guides with image and text as separate conditions; LCM blends them into one embedding.</p>
             </div>
-            <p class="note">New images open a crop editor first; only that square crop is used. <strong>Free transform</strong> lets you drag the four corners onto a surface in perspective and shows a corrected square preview (with optional 2 x 2 tiling and 256/512/1024 output sizes). <strong>Square</strong> keeps the classic axis-aligned crop. <strong>AI material</strong> guides StableMaterials with the crop (plus optional text guidance) and does not preserve the layout. <strong>Photo as base color</strong> uses the cropped photo itself as a seamless Base Color and derives the other maps from it, without the model.</p>
+            <p class="note">New images open a crop editor first; only that square crop is used. <strong>Free transform</strong> lets you drag the four corners onto a surface in perspective and shows a corrected square preview (with optional 2 x 2 tiling and 256/512/1024 output sizes). <strong>Square</strong> keeps the classic axis-aligned crop. <strong>AI material</strong> guides StableMaterials with the crop (plus optional text guidance) and does not preserve the layout. To use the cropped photo itself as a seamless Base Color and derive the other maps from it, open the <strong>Photo Material</strong> tool in the sidebar.</p>
           </div>
 
           <details class="advanced">
@@ -166,7 +160,7 @@
           </details>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="generation-panel">
           <div class="panel-head">
             <span class="eyebrow">02</span>
             <h2>Generation</h2>
@@ -224,6 +218,24 @@
           </button>
           <div class="inline-error" id="form-error" hidden></div>
           <div class="output-summary" id="output-summary">512 × 512 · native · seamless by design · 5 PBR maps + AO + ORM</div>
+        </section>
+
+        <section class="panel photo-material-panel" id="photo-material-panel" hidden>
+          <div class="panel-head">
+            <span class="eyebrow">PHOTO</span>
+            <h2>Photo material</h2>
+          </div>
+          <p class="photo-material-lede">Uses the cropped photo as Base Color, makes it seamlessly tileable, and derives the rest of the PBR maps locally. No AI render, seeds, steps or guidance are involved.</p>
+          <div class="photo-material-maps" aria-label="Generated maps">
+            <span>Base Color</span><span>Normal</span><span>Height</span><span>Roughness</span><span>AO</span><span>ORM</span>
+          </div>
+          <button type="button" class="primary-btn" id="generate-photo-btn">
+            <span id="generate-photo-label">Create seamless material</span>
+            <span class="primary-arrow" aria-hidden="true">&rarr;</span>
+          </button>
+          <div class="inline-error" id="photo-form-error" hidden></div>
+          <div class="output-summary" id="photo-output-summary">1 material &middot; 512 &times; 512 native &middot; no seed, steps or AI render</div>
+          <p class="note">Add a reference image above (drag-and-drop or click to browse), adjust its crop, then create the material. The output size buttons in the Inspector resize the finished maps afterwards.</p>
         </section>
 
         <section class="panel palette-panel">
@@ -374,6 +386,7 @@
               <span class="eyebrow">RESIZE</span>
               <h2>Output size</h2>
             </div>
+            <span class="value" id="size-value" hidden>512 &times; 512</span>
             <div class="size-grid" id="size-tabs" role="tablist" aria-label="Output size">
               <button type="button" class="size-btn" data-size="64" role="tab" aria-selected="false" title="Resize material to 64 &times; 64 output">64<small>from 512</small></button>
               <button type="button" class="size-btn" data-size="128" role="tab" aria-selected="false" title="Resize material to 128 &times; 128 output">128<small>from 512</small></button>
@@ -718,6 +731,7 @@
       <div class="shortcut-section"><h3>Workspace</h3>
         <dl>
           <div><dt>Texture Generator</dt><dd><kbd>1</kbd></dd></div>
+          <div><dt>Photo Material</dt><dd><kbd>3</kbd></dd></div>
           <div><dt>Background Remover</dt><dd><kbd>2</kbd></dd></div>
           <div><dt>New / Open project</dt><dd><kbd>Ctrl</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>O</kbd></dd></div>
           <div><dt>Save / Save project as</dt><dd><kbd>Ctrl</kbd> <kbd>S</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></dd></div>

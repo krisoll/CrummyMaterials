@@ -104,6 +104,7 @@
     promptMode: 'text',
     mode: 'lcm',
     size: DEFAULT_SIZE,
+    tool: 'pbr',
     generationSize: 512,
     resizing: false,
     referenceFile: null,
@@ -159,6 +160,8 @@
     'generation-size-tabs', 'generation-size-value', 'generation-size-note',
     'seed', 'random-seed', 'candidates', 'steps',
     'guidance', 'guidance-value', 'generate-btn', 'generate-label', 'form-error', 'output-summary',
+    'generation-panel', 'photo-material-panel', 'generate-photo-btn', 'generate-photo-label', 'photo-form-error',
+    'conditioning-eyebrow', 'conditioning-title',
     'palette-file', 'palette-drop', 'palette-empty', 'palette-loaded', 'palette-swatches',
     'palette-name', 'palette-remove', 'palette-count', 'palette-controls', 'palette-pattern',
     'palette-scale', 'palette-scale-value', 'palette-strength', 'palette-strength-value',
@@ -334,6 +337,10 @@
 
   // --------------------------------------------------------------- history
 
+  function isPhotoJob(job) {
+    return !!(job && job.params && job.params.reference_mode === 'faithful');
+  }
+
   async function refreshHistory() {
     try {
       const res = await fetch('/api/jobs', { cache: 'no-store' });
@@ -348,7 +355,7 @@
     // Restore the latest job on first load.
     if (!state.restored && !state.job && !state.activeJobId) {
       state.restored = true;
-      const latest = state.history[0];
+      const latest = state.history.find((job) => isPhotoJob(job) === (state.tool === 'photo'));
       if (latest && latest.status === 'complete') {
         state.job = latest;
         showResults(latest);
@@ -362,9 +369,12 @@
   function renderHistory() {
     const list = ui['history-list'];
     list.textContent = '';
-    const jobs = state.history.map((j) => (state.job && state.job.id === j.id ? { ...j, ...state.job } : j));
+    const jobs = state.history
+      .filter((j) => isPhotoJob(j) === (state.tool === 'photo'))
+      .map((j) => (state.job && state.job.id === j.id ? { ...j, ...state.job } : j));
     if (!jobs.length) {
-      list.appendChild(el('div', 'history-empty', state.historyLoaded ? 'No jobs yet.' : 'Loading…'));
+      const label = state.tool === 'photo' ? 'No photo materials yet.' : 'No generated materials yet.';
+      list.appendChild(el('div', 'history-empty', state.historyLoaded ? label : 'Loading...'));
       return;
     }
     for (const job of jobs) {
@@ -434,21 +444,31 @@
   function setBusy(busy) {
     state.busy = busy;
     ui['generate-btn'].disabled = busy;
+    if (ui['generate-photo-btn']) ui['generate-photo-btn'].disabled = busy;
     if (!busy) setGenerateLabel('Generate material');
   }
 
   function setGenerateLabel(text) {
     ui['generate-label'].textContent = text;
+    if (ui['generate-photo-label']) {
+      ui['generate-photo-label'].textContent = text === 'Generate material' ? 'Create seamless material' : text;
+    }
   }
 
   function showFormError(message) {
-    ui['form-error'].textContent = message;
-    ui['form-error'].hidden = false;
+    for (const id of ['form-error', 'photo-form-error']) {
+      if (!ui[id]) continue;
+      ui[id].textContent = message;
+      ui[id].hidden = false;
+    }
   }
 
   function clearFormError() {
-    ui['form-error'].hidden = true;
-    ui['form-error'].textContent = '';
+    for (const id of ['form-error', 'photo-form-error']) {
+      if (!ui[id]) continue;
+      ui[id].hidden = true;
+      ui[id].textContent = '';
+    }
   }
 
   function showEmptyStage() {
@@ -597,33 +617,36 @@
   }
 
   async function submitJob() {
-    if (state.activeJobId || ui['generate-btn'].disabled) return;
+    if (state.activeJobId || ui['generate-btn'].disabled || ui['generate-photo-btn'].disabled) return;
     clearFormError();
 
     const prompt = ui.prompt.value.trim();
     const negative = ui['negative-prompt'].value.trim();
     const mode = state.mode;
     const info = MODE_INFO[mode];
+    const faithful = isPhotoMaterialMode();
 
-    const seedRaw = String(ui.seed.value).trim();
-    const seed = Number(seedRaw);
-    if (!/^\d+$/.test(seedRaw) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
-      showFormError('Seed must be a whole number between 0 and 4294967295.');
-      ui.seed.focus();
-      return;
+    let seed = 0;
+    let steps = 4;
+    if (!faithful) {
+      const seedRaw = String(ui.seed.value).trim();
+      seed = Number(seedRaw);
+      if (!/^\d+$/.test(seedRaw) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+        showFormError('Seed must be a whole number between 0 and 4294967295.');
+        ui.seed.focus();
+        return;
+      }
+      const stepsRaw = String(ui.steps.value).trim();
+      steps = Number(stepsRaw);
+      if (!/^\d+$/.test(stepsRaw) || steps < info.min || steps > info.max) {
+        showFormError(`${info.label} steps must be a whole number between ${info.min} and ${info.max}.`);
+        ui.steps.focus();
+        return;
+      }
     }
 
-    const stepsRaw = String(ui.steps.value).trim();
-    const steps = Number(stepsRaw);
-    if (!/^\d+$/.test(stepsRaw) || steps < info.min || steps > info.max) {
-      showFormError(`${info.label} steps must be a whole number between ${info.min} and ${info.max}.`);
-      ui.steps.focus();
-      return;
-    }
-
-    const faithful = state.promptMode === 'reference' && state.referenceMode === 'faithful';
     const candidates = faithful ? 1 : Math.max(1, Math.min(8, Number(ui.candidates.value) || 4));
-    const guidance = Math.max(1, Math.min(20, Number(ui.guidance.value) || 7.5));
+    const guidance = faithful ? 7.5 : Math.max(1, Math.min(20, Number(ui.guidance.value) || 7.5));
 
     if (state.promptMode === 'text') {
       if (!prompt) {
@@ -659,8 +682,9 @@
     form.append('candidates', String(candidates));
     form.append('steps', String(steps));
     form.append('guidance', String(guidance));
-    form.append('render_size', String(state.generationSize));
-    form.append('size', String(state.generationSize));
+    const requestedRender = faithful ? 512 : state.generationSize;
+    form.append('render_size', String(requestedRender));
+    form.append('size', String(requestedRender));
     form.append('tileable', 'true');
 
     state.activeJobId = 'submitting';
@@ -707,10 +731,10 @@
     const ref = !!params.has_reference;
 
     ui['result-kicker'].textContent = faithful
-      ? `PHOTO-DERIVED MATERIAL · ${cands.length} MAP SET`
+      ? `SEAMLESS PHOTO MATERIAL · ${cands.length} MAP SET`
       : `GENERATED MATERIAL · ${String(modeLabel).toUpperCase()} · ${cands.length} CANDIDATE${cands.length === 1 ? '' : 'S'}`;
     ui['result-title'].textContent = faithful
-      ? 'Photo material'
+      ? 'Seamless photo material'
       : (ref && !params.prompt ? 'Reference image material' : (params.prompt || 'Material'));
 
     const dl = ui['download-zip'];
@@ -956,6 +980,48 @@
 
   // --------------------------------------------------------------- controls
 
+  function isPhotoMaterialMode() {
+    return state.tool === 'photo';
+  }
+
+  function updateGenerationPanelMode() {
+    const photo = isPhotoMaterialMode();
+    ui['generation-panel'].hidden = photo;
+    ui['photo-material-panel'].hidden = !photo;
+    if (ui['generate-photo-btn']) ui['generate-photo-btn'].disabled = !!state.busy;
+    if (ui['conditioning-title']) ui['conditioning-title'].textContent = photo ? 'Source photo' : 'Conditioning';
+    if (ui['conditioning-eyebrow']) ui['conditioning-eyebrow'].textContent = photo ? 'PHOTO' : '01';
+    document.body.classList.toggle('tool-photo', photo);
+    updateOutputSummary();
+  }
+
+  function onStudioToolChanged(tool) {
+    const next = tool === 'photo' ? 'photo' : 'pbr';
+    const prev = state.tool || 'pbr';
+    state.tool = next;
+    if (next === 'photo') {
+      state.referenceMode = 'faithful';
+      setPromptMode('reference');
+    } else {
+      state.referenceMode = 'ai';
+    }
+    updateGuidanceUI();
+    updateGenerationPanelMode();
+    clearFormError();
+    if (prev !== next && !(state.activeJobId && state.activeJobId !== 'submitting')) {
+      const wantPhoto = next === 'photo';
+      if (!state.job || isPhotoJob(state.job) !== wantPhoto) {
+        const match = (state.history || []).find((j) => isPhotoJob(j) === wantPhoto);
+        state.job = match || null;
+        state.selectedIndex = 0;
+        if (state.job && state.job.status === 'complete') showResults(state.job);
+        else if (state.job && (state.job.status === 'queued' || state.job.status === 'running')) startPolling(state.job);
+        else showEmptyStage();
+      }
+    }
+    renderHistory();
+  }
+
   function setPromptMode(mode) {
     state.promptMode = mode === 'reference' ? 'reference' : 'text';
     const isRef = state.promptMode === 'reference';
@@ -967,6 +1033,7 @@
     ui['text-mode'].hidden = isRef;
     ui['reference-mode'].hidden = !isRef;
     clearFormError();
+    updateGenerationPanelMode();
   }
 
   function updateGuidanceUI() {
@@ -982,17 +1049,9 @@
   }
 
   function setReferenceMode(mode) {
-    const faithful = mode === 'faithful';
+    const faithful = mode === 'faithful' || state.tool === 'photo';
     state.referenceMode = faithful ? 'faithful' : 'ai';
-    for (const btn of ui['reference-style-tabs'].querySelectorAll('[data-reference-mode]')) {
-      const on = btn.dataset.referenceMode === state.referenceMode;
-      btn.classList.toggle('active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    }
-    ui['reference-style-note'].hidden = !faithful;
-    ui['reference-style-note'].textContent = faithful
-      ? 'Uses the cropped photo itself as a seamlessly tiling Base Color and derives height, normal, roughness and AO from it. Metallic is 0 (non-metal); the diffusion model is not used.'
-      : '';
+    clearFormError();
     if (faithful) {
       if (!ui.candidates.disabled) {
         state.aiCandidates = ui.candidates.value;
@@ -1004,6 +1063,7 @@
       ui.candidates.value = state.aiCandidates || '4';
     }
     updateGuidanceUI();
+    updateGenerationPanelMode();
   }
 
   function setMode(mode) {
@@ -1023,7 +1083,7 @@
   }
 
   function updateOutputSummary() {
-    const gen = Number(state.generationSize) || 512;
+    const gen = state.tool === 'photo' ? 512 : (Number(state.generationSize) || 512);
     const out = Number(state.size) || gen;
     ui['output-summary'].textContent = `Generate at ${gen} x ${gen} native -> resize output to ${out} x ${out} - 5 PBR maps + AO + ORM`;
   }
@@ -2808,6 +2868,7 @@
   }
 
   function bindControls() {
+    document.addEventListener('studio:tool-changed', (e) => onStudioToolChanged(e.detail && e.detail.tool));
     // Prompt mode tabs
     ui['prompt-mode-tabs'].addEventListener('click', (e) => {
       const btn = e.target.closest('[data-prompt-mode]');
@@ -2964,10 +3025,6 @@
     });
 
     // Reference text guidance
-    ui['reference-style-tabs'].addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-reference-mode]');
-      if (btn) setReferenceMode(btn.dataset.referenceMode);
-    });
     ui['reference-prompt'].addEventListener('input', updateGuidanceUI);
     ui['reference-strength'].addEventListener('input', updateGuidanceUI);
 
@@ -2999,6 +3056,7 @@
 
     // Submit
     ui['generate-btn'].addEventListener('click', submitJob);
+    ui['generate-photo-btn'].addEventListener('click', submitJob);
     for (const input of [ui.prompt, ui['negative-prompt']]) {
       input.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {

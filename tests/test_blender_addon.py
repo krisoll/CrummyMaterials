@@ -31,7 +31,7 @@ _spec.loader.exec_module(ls_client)
 
 
 def test_addon_package_manifest_and_zip():
-    assert manifest_version(ADDON_DIR) == __version__ == "0.16.0"
+    assert manifest_version(ADDON_DIR) == __version__ == "0.16.1"
     manifest_text = (ADDON_DIR / "blender_manifest.toml").read_text(encoding="utf-8")
     assert 'id = "crummy_materials_blender"' in manifest_text
     assert 'blender_version_min = "5.2.0"' in manifest_text
@@ -74,7 +74,7 @@ def test_addon_package_manifest_and_zip():
         assert "__init__.py" in zf.namelist()
         assert zf.read("blender_manifest.toml").decode("utf-8") == manifest_text
         assert zf.testzip() is None
-    assert addon_filename("0.16.0") == "crummy_materials_blender-0.16.0.zip"
+    assert addon_filename("0.16.1") == "crummy_materials_blender-0.16.1.zip"
 
 
 def test_client_helpers_paths():

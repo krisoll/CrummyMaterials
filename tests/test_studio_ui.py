@@ -33,6 +33,8 @@ def test_studio_shell_structure():
     # Branding/tab tokens asserted verbatim by the older tests stay intact.
     assert 'data-tool="pbr">Texture Generator</button>' in index
     assert 'data-tool="bg">Background Remover</button>' in index
+    assert 'data-tool="photo"' in index and 'id="tab-photo"' in index and 'Photo Material</button>' in index
+    assert 'data-reference-mode="faithful"' not in index
 
     # The map inspector, history and model panel moved to the right dock;
     # #detail-panel keeps only the viewport column.
@@ -60,6 +62,10 @@ def test_studio_shell_structure():
         "Export ZIP",
         'id="update-btn"',
         'data-command="help.update"',
+        'id="photo-material-panel"',
+        'id="generate-photo-btn"',
+        'Create seamless material',
+        'id="generation-panel"',
     ):
         assert token in index, token
 
@@ -70,6 +76,9 @@ def test_studio_shell_structure():
 
 def test_studio_layout_script_and_styles():
     layout = (STATIC / "layout.js").read_text(encoding="utf-8")
+    assert "tool.photo" in layout and "#photo-material" in layout
+    bg_js = (STATIC / "bg.js").read_text(encoding="utf-8")
+    assert "tab-photo" in bg_js and "#photo-material" in bg_js and "photo" in bg_js
     for token in (
         "crummy.studio.layout.v1",
         "studio:command",
@@ -98,6 +107,9 @@ def test_studio_layout_script_and_styles():
     ):
         assert token in layout, token
     assert "localStorage" in layout
+    app_js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material"):
+        assert token in app_js, token
 
     css = (STATIC / "studio.css").read_text(encoding="utf-8")
     for token in (
@@ -108,6 +120,7 @@ def test_studio_layout_script_and_styles():
         ".dock-splitter",
         ".statusbar",
         ".studio-dialog",
+        ".photo-material-panel",
         "body.dock-left-hidden",
         "body.dock-right-hidden",
         "body.filmstrip-hidden",
