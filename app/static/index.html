@@ -51,12 +51,13 @@
               <button type="button" class="menu-item" role="menuitem" data-command="tool.pbr"><span>Texture Generator</span><kbd>1</kbd></button>
               <button type="button" class="menu-item" role="menuitem" data-command="tool.bg"><span>Background Remover</span><kbd>2</kbd></button>
               <div class="menu-sep" role="separator"></div>
-              <button type="button" class="menu-item" role="menuitem" data-command="tool.addon"><span>Download Blender 5.2 add-on</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="tool.addon"><span>Install Blender 5.2 add-on</span></button>
             </div>
           </div>
           <div class="menu-root">
             <button type="button" class="menu-button" data-menu="help" aria-haspopup="true" aria-expanded="false">Help</button>
             <div class="menu-popup" id="menu-help" role="menu" hidden>
+              <button type="button" class="menu-item" role="menuitem" data-command="help.update"><span>Check for updates&hellip;</span></button>
               <button type="button" class="menu-item" role="menuitem" data-command="help.shortcuts"><span>Keyboard shortcuts</span><kbd>?</kbd></button>
               <button type="button" class="menu-item" role="menuitem" data-command="help.model"><span>StableMaterials model card</span></button>
               <button type="button" class="menu-item" role="menuitem" data-command="help.repo"><span>CrummyMaterials on GitHub</span></button>
@@ -71,6 +72,7 @@
       </div>
       <div class="menubar-right">
         <div class="topbar-right">
+          <button type="button" class="update-btn" id="update-btn" hidden title="Update available">Update</button>
         <div class="model-pill" id="model-pill" title="Model status">
           <span class="status-dot" id="model-dot"></span>
           <span id="model-pill-text">Checking model…</span>
@@ -80,7 +82,7 @@
           <span id="bg-model-pill-text">Checking model…</span>
         </div>
         <a class="blender-link" id="blender-addon-link" href="/api/blender/addon.zip" download
-          title="Download the Blender 5.2 loader add-on (CrummyMaterials) to load recent materials and cutouts. Install via Edit &gt; Preferences &gt; Get Extensions &gt; Install from Disk.">Blender add-on</a>
+          title="Install the Blender 5.2 loader add-on into your local Blender (or open the folder with the add-on ZIP). Use Blender &gt; Edit &gt; Preferences &gt; Get Extensions &gt; Install from Disk if needed.">Install Blender add-on</a>
         <div class="gpu-pill" id="gpu-pill" title="Inference device">GPU</div>
       </div>
       </div>

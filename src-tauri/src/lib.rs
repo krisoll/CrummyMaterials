@@ -11,9 +11,140 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crummy_server::updates::UpdateHandle;
 use crummy_server::{bind_first_available, projects, router, AppState, Paths, DEFAULT_PORT};
+use serde_json::json;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_updater::UpdaterExt;
+use tokio::sync::mpsc::UnboundedReceiver;
 use url::Url;
+
+fn update_error(message: impl Into<String>) -> serde_json::Value {
+    json!({
+        "state": "error",
+        "current_version": crummy_server::VERSION,
+        "message": message.into(),
+    })
+}
+
+async fn run_updater(
+    app: tauri::AppHandle,
+    handle: UpdateHandle,
+    mut commands: UnboundedReceiver<String>,
+) {
+    let mut pending: Option<tauri_plugin_updater::Update> = None;
+    while let Some(command) = commands.recv().await {
+        match command.as_str() {
+            "check" => {
+                handle.set_status(json!({
+                    "state": "checking",
+                    "current_version": crummy_server::VERSION,
+                }));
+                let updater = match app.updater_builder().build() {
+                    Ok(updater) => updater,
+                    Err(err) => {
+                        handle.set_status(update_error(format!(
+                            "Could not configure the updater: {err}"
+                        )));
+                        continue;
+                    }
+                };
+                match updater.check().await {
+                    Ok(Some(update)) => {
+                        handle.set_status(json!({
+                            "state": "available",
+                            "current_version": update.current_version,
+                            "version": update.version,
+                            "body": update.body,
+                            "date": update.date.map(|d| d.to_string()),
+                        }));
+                        pending = Some(update);
+                    }
+                    Ok(None) => {
+                        pending = None;
+                        handle.set_status(json!({
+                            "state": "uptodate",
+                            "current_version": crummy_server::VERSION,
+                        }));
+                    }
+                    Err(err) => {
+                        pending = None;
+                        handle.set_status(update_error(format!("Update check failed: {err}")));
+                    }
+                }
+            }
+            "install" => {
+                let Some(update) = pending.clone() else {
+                    handle.set_status(update_error("No checked update is ready to install."));
+                    continue;
+                };
+                let version = update.version.clone();
+                let current = update.current_version.clone();
+                handle.set_status(json!({
+                    "state": "downloading",
+                    "current_version": current,
+                    "version": version,
+                    "downloaded": 0,
+                    "total": null,
+                    "percent": 0,
+                }));
+                let progress_handle = handle.clone();
+                let finish_handle = handle.clone();
+                let finish_version = version.clone();
+                let finish_current = current.clone();
+                let result = update
+                    .download_and_install(
+                        move |chunk_length, content_length| {
+                            let mut status = progress_handle.status();
+                            let previous = status
+                                .get("downloaded")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let downloaded = previous + chunk_length as u64;
+                            let percent = content_length
+                                .filter(|total| *total > 0)
+                                .map(|total| {
+                                    ((downloaded as f64 / total as f64) * 100.0)
+                                        .min(100.0)
+                                        .round() as u64
+                                })
+                                .unwrap_or(0);
+                            status["state"] = json!("downloading");
+                            status["downloaded"] = json!(downloaded);
+                            status["total"] = json!(content_length);
+                            status["percent"] = json!(percent);
+                            progress_handle.set_status(status);
+                        },
+                        move || {
+                            finish_handle.set_status(json!({
+                                "state": "installing",
+                                "current_version": finish_current,
+                                "version": finish_version,
+                            }));
+                        },
+                    )
+                    .await;
+                match result {
+                    Ok(()) => {
+                        handle.set_status(json!({
+                            "state": "restarting",
+                            "current_version": current,
+                            "version": version,
+                        }));
+                        // Windows exits the app while launching the NSIS updater;
+                        // other platforms restart explicitly after install.
+                        tokio::time::sleep(Duration::from_millis(900)).await;
+                        app.restart();
+                    }
+                    Err(err) => {
+                        handle.set_status(update_error(format!("Update install failed: {err}")));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
 
 /// Probe localhost ports for an existing CrummyMaterials `/api/health`.
 fn find_running_server() -> Option<u16> {
@@ -62,6 +193,7 @@ pub fn run() {
     let cleanup_setup = cleanup_paths.clone();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let port;
             if let Some(existing) = find_running_server() {
@@ -87,7 +219,13 @@ pub fn run() {
                         })?;
                 port = bound_port;
 
-                let state = tauri::async_runtime::block_on(AppState::new(paths));
+                let (update_handle, update_rx) = UpdateHandle::new();
+                let state = tauri::async_runtime::block_on(AppState::new_with_update(
+                    paths,
+                    Some(update_handle.clone()),
+                ));
+                let updater_app = app.handle().clone();
+                tauri::async_runtime::spawn(run_updater(updater_app, update_handle, update_rx));
                 tauri::async_runtime::spawn(async move {
                     if let Err(err) = axum::serve(listener, router(state)).await {
                         eprintln!("CrummyMaterials server stopped: {err}");

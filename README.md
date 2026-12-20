@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.14.0)
+## Rust + Tauri app (0.15.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -33,7 +33,7 @@ reference (CIELAB nearest-two lookup, Bayer 4/8, dots, deterministic noise,
 scale, strength and seamless phase selection). The Rust server also passes
 pixel-parity checks for Background Remover mask erosion and palette reduction.
 
-### Studio interface (0.14.0)
+### Studio interface (0.15.0)
 
 The web/Tauri UI is laid out like a desktop studio workbench, still with the
 CrummyMaterials orange/teal/blue identity and no frontend build step:
@@ -68,7 +68,7 @@ CrummyMaterials orange/teal/blue identity and no frontend build step:
   next to the existing `app.js` / `bg.js`; the Rust server embeds the new
   assets, and the Python reference server serves them from the same folder.
 
-### Projects, exports and temporary cache (0.14.0)
+### Projects, exports and temporary cache (0.15.0)
 
 Generated textures and cutouts are temporary session data by default. The Rust
 server writes them to `%LOCALAPPDATA%\CrummyMaterialsData\cache\outputs` and
@@ -99,6 +99,35 @@ after closing the app unless you explicitly save or export it.
 - **Legacy overrides** ? `CRUMMY_OUTPUT_DIR` / `CRUMMY_BG_OUTPUT_DIR` remain
   explicit persistent overrides for tests or reference setups; when set, those
   folders are not treated as cache and are never auto-cleared.
+
+### Auto-update (0.15.0)
+
+The installed desktop app checks GitHub Releases automatically after startup
+and every 45 seconds while idle (the check is a small `latest.json` request).
+When a newer signed release exists:
+
+- the menu bar shows **Update to <version>** (amber button);
+- clicking it downloads the signed update in the background, shows progress,
+  installs it (NSIS on Windows), and restarts CrummyMaterials;
+- **Help > Check for updates...** runs the check on demand and reports
+  "up to date" or any error.
+
+Updates are verified with the minisign public key configured in
+`src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). CI injects the matching
+private key through the `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets, and `tauri-action`
+publishes the signed bundles plus `latest.json` in each GitHub Release. The
+endpoint is
+`https://github.com/krisoll/CrummyMaterials/releases/latest/download/latest.json`.
+
+Notes:
+
+- Windows auto-update uses the NSIS `setup.exe` bundle. Linux releases ship a
+  `.deb`; the Tauri updater on Linux expects an AppImage, so Linux users
+  currently update manually with the `.deb` from the Releases page (the Help
+  check still reports whether a newer version exists).
+- 0.15.0 is the first release that contains the updater; 0.14.0 and earlier
+  need a one-time manual install of 0.15.0 before automatic updates apply.
 
 ### Linux support
 
@@ -157,7 +186,7 @@ cargo tauri build
 ```
 
 Installers are written to `target\release\bundle\` (NSIS `*-setup.exe` and
-MSI). Pushing a tag such as `v0.14.0` runs
+MSI). Pushing a tag such as `v0.15.0` runs
 `.github/workflows/release.yml`, which runs the Rust tests, builds the
 installers on Windows, and publishes them to
 [GitHub Releases](https://github.com/krisoll/CrummyMaterials/releases). Updates
@@ -186,7 +215,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.14.0 Rust app
+### Known gaps in the 0.15.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -194,8 +223,6 @@ Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
   engine, thumbnails and archives are already native.
 - Gaussian feathering in Rust uses a clamped separable kernel; mask erosion,
   cutout composition and palette reduction match the Python reference exactly.
-- In-app automatic update download is not wired yet; GitHub Releases publishes
-  the installers for manual upgrade.
 - The first-run StableMaterials auto-download has no progress bar; the UI shows
   **Loading StableMaterials?** while it runs.
 
@@ -867,7 +894,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.14.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.15.0.zip
 ```
 
 ## Notes and limitations

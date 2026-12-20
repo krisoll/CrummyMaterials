@@ -58,6 +58,8 @@ def test_studio_shell_structure():
         "Export cutout",
         "Export mask",
         "Export ZIP",
+        'id="update-btn"',
+        'data-command="help.update"',
     ):
         assert token in index, token
 
@@ -90,6 +92,9 @@ def test_studio_layout_script_and_styles():
         "exportPbrNative",
         "exportBgNative",
         "studio:dirty",
+        "triggerUpdateCheck",
+        "installUpdate",
+        "update-btn",
     ):
         assert token in layout, token
     assert "localStorage" in layout
@@ -116,8 +121,14 @@ def test_studio_layout_script_and_styles():
 
 def test_rust_server_embeds_studio_assets_and_paths():
     app_rs = (ROOT / "crates" / "crummy-server" / "src" / "app.rs").read_text(encoding="utf-8")
-    for token in ("studio.css", "layout.js", "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"', '"/api/export/pbr"', '"/api/export/bg"', '"/api/projects/save"', '"/api/projects/open"', '"/api/projects/new"'):
+    for token in ("studio.css", "layout.js", "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"', '"/api/export/pbr"', '"/api/export/bg"', '"/api/projects/save"', '"/api/projects/open"', '"/api/projects/new"', '"/api/updates/status"', '"/api/updates/check"', '"/api/updates/install"'):
         assert token in app_rs, token
+    tauri_conf = (ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+    assert '"createUpdaterArtifacts": true' in tauri_conf
+    assert "releases/latest/download/latest.json" in tauri_conf
+    assert "TAURI_UPDATER_PUBKEY_PLACEHOLDER" not in tauri_conf
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "TAURI_SIGNING_PRIVATE_KEY" in workflow and "updaterJsonPreferNsis: true" in workflow
     projects_rs = (ROOT / "crates" / "crummy-server" / "src" / "projects.rs").read_text(encoding="utf-8")
     for token in ("cleanup_cache", ".crummy", "save_project_archive", "read_project_archive", "rfd::FileDialog"):
         assert token in projects_rs, token
@@ -128,6 +139,8 @@ def test_rust_server_embeds_studio_assets_and_paths():
         assert token in worker_rs, token
     tauri_rs = (ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
     assert "RunEvent::Exit" in tauri_rs and "cleanup_cache" in tauri_rs
+    for token in ("tauri_plugin_updater", "download_and_install", "run_updater", "new_with_update"):
+        assert token in tauri_rs, token
     main_py = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert '"output_dir": str(OUTPUT_DIR)' in main_py
     assert '"bg_output_dir": str(BG_OUTPUT_DIR)' in main_py

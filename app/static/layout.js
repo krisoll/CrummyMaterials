@@ -500,6 +500,7 @@
         if (link) link.click();
         break;
       }
+      case 'help.update': triggerUpdateCheck(true); break;
       case 'help.shortcuts': openShortcuts(); break;
       case 'help.model':
         window.open('https://huggingface.co/gvecchio/StableMaterials', '_blank', 'noopener');
@@ -832,8 +833,146 @@
     });
   }
 
+  // ---------------------------------------------------------------- updates
+
+  let updateStatus = { state: 'idle' };
+  let updateTimer = null;
+  let updateManualPending = false;
+  let lastUpdateState = 'idle';
+  let lastUpdateVersion = null;
+
+  function renderUpdateButton() {
+    const button = document.getElementById('update-btn');
+    if (!button) return;
+    const st = updateStatus || {};
+    const state = st.state || 'idle';
+    if (state === 'available') {
+      button.hidden = false;
+      button.disabled = false;
+      button.textContent = `Update to ${st.version || 'new version'}`;
+      button.title = `Download and install CrummyMaterials ${st.version || ''} in the background, then restart.`;
+    } else if (state === 'downloading') {
+      button.hidden = false;
+      button.disabled = true;
+      button.textContent = `Updating? ${Number(st.percent) || 0}%`;
+      button.title = 'Downloading the signed update?';
+    } else if (state === 'installing') {
+      button.hidden = false;
+      button.disabled = true;
+      button.textContent = 'Installing update?';
+      button.title = 'Installing the update and restarting?';
+    } else if (state === 'restarting') {
+      button.hidden = false;
+      button.disabled = true;
+      button.textContent = 'Restarting?';
+      button.title = 'CrummyMaterials is restarting with the new version.';
+    } else {
+      button.hidden = true;
+      button.disabled = false;
+      button.textContent = 'Update';
+    }
+  }
+
+  function scheduleUpdatePoll(delay) {
+    clearTimeout(updateTimer);
+    const state = (updateStatus && updateStatus.state) || 'idle';
+    const active = ['checking', 'downloading', 'installing', 'restarting'].includes(state);
+    const next = delay !== undefined ? delay : (active ? 1200 : state === 'unsupported' ? 0 : 45000);
+    if (!next) return;
+    updateTimer = setTimeout(pollUpdateStatus, next);
+  }
+
+  async function pollUpdateStatus() {
+    try {
+      const res = await fetch('/api/updates/status', { cache: 'no-store' });
+      if (res.ok) updateStatus = await res.json();
+    } catch (_) { /* server may be restarting */ }
+    const state = updateStatus.state || 'idle';
+    renderUpdateButton();
+    if (state === 'checking') {
+      lastUpdateState = 'checking';
+    } else {
+      if (state !== lastUpdateState) {
+        if (state === 'available') {
+          toast(`Update available: CrummyMaterials ${updateStatus.version} ? click Update.`);
+        } else if (state === 'uptodate' && updateManualPending) {
+          toast(`CrummyMaterials ${updateStatus.current_version || ''} is up to date.`);
+        } else if (state === 'error' && updateManualPending) {
+          toast(updateStatus.message || 'Update check failed.');
+        } else if (state === 'restarting') {
+          toast('Update installed ? restarting CrummyMaterials?');
+        }
+        if (['available', 'uptodate', 'error', 'unsupported', 'idle'].includes(state)) updateManualPending = false;
+      }
+      lastUpdateState = state;
+      lastUpdateVersion = updateStatus.version || null;
+    }
+    scheduleUpdatePoll();
+  }
+
+  async function triggerUpdateCheck(manual) {
+    if (manual) updateManualPending = true;
+    const { res, data, error } = await postJson('/api/updates/check', {});
+    if (!res) { if (manual) { updateManualPending = false; toast(error ? String(error) : 'Update check failed.'); } return; }
+    if (!res.ok) { if (manual) { updateManualPending = false; toast('Update check failed.'); } return; }
+    if (data) updateStatus = data;
+    if ((updateStatus.state || '') === 'unsupported') {
+      updateManualPending = false;
+      renderUpdateButton();
+      if (manual) toast(updateStatus.message || 'Auto-update is available in the installed desktop app.');
+      return;
+    }
+    if (updateStatus.state === 'checking') lastUpdateState = 'checking';
+    renderUpdateButton();
+    scheduleUpdatePoll(600);
+  }
+
+  async function installUpdate() {
+    if ((updateStatus.state || '') !== 'available') return;
+    const { res, data } = await postJson('/api/updates/install', {});
+    if (!res || !res.ok) {
+      toast((data && data.detail) || 'The update could not start.');
+      return;
+    }
+    if (data) updateStatus = data;
+    renderUpdateButton();
+    scheduleUpdatePoll(700);
+  }
+
+  function initUpdater() {
+    const button = document.getElementById('update-btn');
+    if (button) button.addEventListener('click', () => installUpdate());
+    pollUpdateStatus();
+    setTimeout(() => triggerUpdateCheck(false), 3000);
+  }
+
   function initNativeExport() {
     document.addEventListener('click', async (event) => {
+      const blenderLink = event.target.closest('#blender-addon-link');
+      if (blenderLink) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const { res, data, error } = await postJson('/api/blender/install', {});
+        if (!res || !res.ok) {
+          if (res && [404, 405, 501].includes(res.status)) {
+            const anchor = document.createElement('a');
+            anchor.href = '/api/blender/addon.zip';
+            anchor.download = 'crummy_materials_blender.zip';
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+          } else {
+            toast((data && data.detail) || (error ? String(error) : 'Blender add-on installation failed.'));
+          }
+          return;
+        }
+        if (data && data.installed) {
+          blenderLink.textContent = 'Blender add-on installed';
+          blenderLink.classList.add('installed');
+        }
+        toast((data && data.message) || 'Blender add-on install finished.');
+        return;
+      }
       const link = event.target.closest('[data-export]');
       if (!link) return;
       if (exportFallback) { exportFallback = false; return; }
@@ -876,6 +1015,7 @@
     initShortcuts();
     initNativeExport();
     initDialogs();
+    initUpdater();
     updateProjectChip();
   }
 

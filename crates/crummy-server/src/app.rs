@@ -57,6 +57,7 @@ pub struct AppStateInner {
     pub bg: BGStore,
     pub worker: Worker,
     pub queue_tx: mpsc::UnboundedSender<String>,
+    pub updates: Option<crate::updates::UpdateHandle>,
 }
 
 #[derive(Clone)]
@@ -68,6 +69,13 @@ type ApiResult<T> = Result<T, Response>;
 
 impl AppState {
     pub async fn new(paths: crate::config::Paths) -> Self {
+        Self::new_with_update(paths, None).await
+    }
+
+    pub async fn new_with_update(
+        paths: crate::config::Paths,
+        updates: Option<crate::updates::UpdateHandle>,
+    ) -> Self {
         // Ephemeral session cache: always start from a clean slate so nothing
         // generated in a previous run survives unless the user saved it.
         let _ = fs::create_dir_all(&paths.cache_root);
@@ -93,6 +101,7 @@ impl AppState {
                 bg,
                 worker,
                 queue_tx,
+                updates,
             }),
         };
         let queue_state = state.clone();
@@ -1922,8 +1931,243 @@ async fn project_new_inner(state: AppState, body: &Value) -> ApiResult<Response>
 }
 
 // ---------------------------------------------------------------------------
+// Auto-update bridge (desktop app only)
+// ---------------------------------------------------------------------------
+
+async fn updates_status(State(state): State<AppState>) -> Response {
+    match &state.inner.updates {
+        Some(handle) => json_ok(handle.status()),
+        None => json_ok(crate::updates::unsupported_status()),
+    }
+}
+
+async fn updates_check(State(state): State<AppState>) -> Response {
+    let Some(handle) = &state.inner.updates else {
+        return json_ok(crate::updates::unsupported_status());
+    };
+    let current = handle.status();
+    let active = matches!(
+        current.get("state").and_then(|v| v.as_str()),
+        Some("checking" | "downloading" | "installing" | "restarting")
+    );
+    if !active {
+        handle.set_status(json!({
+            "state": "checking",
+            "current_version": VERSION,
+        }));
+        if !handle.send("check") {
+            handle.set_status(json!({
+                "state": "error",
+                "current_version": VERSION,
+                "message": "The updater task is not running.",
+            }));
+        }
+    }
+    json_ok(handle.status())
+}
+
+async fn updates_install(State(state): State<AppState>) -> Response {
+    let Some(handle) = &state.inner.updates else {
+        return json_ok(crate::updates::unsupported_status());
+    };
+    let current = handle.status();
+    if current.get("state").and_then(|v| v.as_str()) != Some("available") {
+        return api_error(
+            StatusCode::CONFLICT,
+            current
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("No update is ready to install."),
+        );
+    }
+    if !handle.send("install") {
+        return api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The updater task is not running.",
+        );
+    }
+    json_ok(handle.status())
+}
+
+// ---------------------------------------------------------------------------
 // Blender add-on
 // ---------------------------------------------------------------------------
+
+fn find_blender() -> Option<PathBuf> {
+    if let Some(custom) = std::env::var("CRUMMY_BLENDER").ok().map(PathBuf::from) {
+        if custom.is_file() {
+            return Some(custom);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let bases = [
+            std::env::var("ProgramFiles").ok().map(PathBuf::from),
+            std::env::var("ProgramFiles(x86)").ok().map(PathBuf::from),
+        ];
+        for base in bases.into_iter().flatten() {
+            let root = base.join("Blender Foundation");
+            let mut candidates: Vec<PathBuf> = fs::read_dir(&root)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path().join("blender.exe"))
+                .filter(|p| p.is_file())
+                .collect();
+            candidates.sort_by(|a, b| b.cmp(a));
+            if let Some(found) = candidates.into_iter().next() {
+                return Some(found);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        for candidate in [
+            "/usr/bin/blender",
+            "/usr/local/bin/blender",
+            "/snap/bin/blender",
+            "/var/lib/flatpak/exports/bin/org.blender.Blender",
+        ] {
+            let path = PathBuf::from(candidate);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            let local = PathBuf::from(&home).join(".local/bin/blender");
+            if local.is_file() {
+                return Some(local);
+            }
+        }
+        if let Ok(output) = std::process::Command::new("which").arg("blender").output() {
+            if output.status.success() {
+                let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn open_in_file_manager(folder: &FsPath) {
+    if std::env::var("CRUMMY_DISABLE_DIALOGS")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+    {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(folder)
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(folder).spawn();
+    }
+}
+
+async fn blender_install(State(state): State<AppState>) -> Response {
+    let filename = addon_filename(ADDON_VERSION);
+    let folder = state.inner.paths.app_data.join("blender_addon");
+    if let Err(err) = fs::create_dir_all(&folder) {
+        return api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not create the add-on folder: {err}"),
+        );
+    }
+    let zip_path = folder.join(&filename);
+    if let Err(err) = fs::write(&zip_path, addon_zip_bytes()) {
+        return api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Could not write the add-on ZIP: {err}"),
+        );
+    }
+    let folder_string = folder.to_string_lossy().to_string();
+    if let Some(blender) = find_blender() {
+        let mut command = tokio::process::Command::new(&blender);
+        command
+            .args([
+                "--command",
+                "extension",
+                "install-file",
+                "-r",
+                "user_default",
+                "--no-prefs",
+            ])
+            .arg(&zip_path);
+        let output = tokio::time::timeout(Duration::from_secs(90), command.output()).await;
+        match output {
+            Ok(Ok(out)) if out.status.success() => {
+                return json_ok(json!({
+                    "installed": true,
+                    "blender": blender.to_string_lossy(),
+                    "folder": folder_string,
+                    "zip": zip_path.to_string_lossy(),
+                    "filename": filename,
+                    "version": ADDON_VERSION,
+                    "message": format!("CrummyMaterials {} installed in Blender. Open Blender and press N to open the CrummyMaterials tab.", ADDON_VERSION),
+                }));
+            }
+            Ok(Ok(out)) => {
+                open_in_file_manager(&folder);
+                let detail = format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                let detail: String = detail.trim().chars().take(300).collect();
+                return json_ok(json!({
+                    "installed": false,
+                    "blender": blender.to_string_lossy(),
+                    "folder": folder_string,
+                    "zip": zip_path.to_string_lossy(),
+                    "filename": filename,
+                    "version": ADDON_VERSION,
+                    "message": format!("Blender could not install the add-on automatically ({}). The add-on ZIP folder was opened; use Blender > Preferences > Get Extensions > Install from Disk.", if detail.is_empty() { "unknown error".to_string() } else { detail }),
+                }));
+            }
+            Ok(Err(err)) => {
+                open_in_file_manager(&folder);
+                return json_ok(json!({
+                    "installed": false,
+                    "blender": blender.to_string_lossy(),
+                    "folder": folder_string,
+                    "zip": zip_path.to_string_lossy(),
+                    "filename": filename,
+                    "version": ADDON_VERSION,
+                    "message": format!("Could not start Blender ({err}). The add-on ZIP folder was opened; install it from Blender > Preferences > Get Extensions > Install from Disk."),
+                }));
+            }
+            Err(_) => {
+                open_in_file_manager(&folder);
+                return json_ok(json!({
+                    "installed": false,
+                    "blender": blender.to_string_lossy(),
+                    "folder": folder_string,
+                    "zip": zip_path.to_string_lossy(),
+                    "filename": filename,
+                    "version": ADDON_VERSION,
+                    "message": "Blender took too long to install the add-on. The add-on ZIP folder was opened; install it from Blender > Preferences > Get Extensions > Install from Disk.",
+                }));
+            }
+        }
+    }
+    open_in_file_manager(&folder);
+    json_ok(json!({
+        "installed": false,
+        "blender": Value::Null,
+        "folder": folder_string,
+        "zip": zip_path.to_string_lossy(),
+        "filename": filename,
+        "version": ADDON_VERSION,
+        "message": "Blender was not found automatically. The add-on ZIP folder was opened; install it from Blender > Preferences > Get Extensions > Install from Disk.",
+    }))
+}
 
 async fn blender_addon_download() -> Response {
     let bytes = addon_zip_bytes().to_vec();
@@ -1973,11 +2217,15 @@ pub fn router(state: AppState) -> Router {
             post(bg_palette_preview),
         )
         .route("/api/blender/addon.zip", get(blender_addon_download))
+        .route("/api/blender/install", post(blender_install))
         .route("/api/export/pbr", post(export_pbr))
         .route("/api/export/bg", post(export_bg))
         .route("/api/projects/save", post(project_save))
         .route("/api/projects/open", post(project_open))
         .route("/api/projects/new", post(project_new))
+        .route("/api/updates/status", get(updates_status))
+        .route("/api/updates/check", post(updates_check))
+        .route("/api/updates/install", post(updates_install))
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(36 * 1024 * 1024))
         .layer(middleware::from_fn(no_store))

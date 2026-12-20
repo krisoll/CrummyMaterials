@@ -11,6 +11,7 @@ pub mod jobs;
 pub mod palette;
 pub mod postprocess;
 pub mod projects;
+pub mod updates;
 pub mod worker;
 
 pub use app::{bind_first_available, router, run_cli, serve_listener, AppState};
