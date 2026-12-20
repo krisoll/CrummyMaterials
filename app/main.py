@@ -213,7 +213,7 @@ async def create_job(
     if reference is not None and reference.filename:
         reference_bytes = await reference.read(MAX_UPLOAD_BYTES + 1)
         if len(reference_bytes) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Reference image is too large (max 12 MB).")
+            raise HTTPException(status_code=413, detail="Reference image is too large (max 256 MB).")
         if not reference_bytes:
             reference_bytes = None
 
@@ -558,7 +558,7 @@ async def bg_remove(file: UploadFile = File(...)) -> JSONResponse:
     if not data:
         raise HTTPException(status_code=400, detail="Upload an image first.")
     if len(data) > MAX_BG_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image is too large (max 25 MB).")
+        raise HTTPException(status_code=413, detail="Image is too large (max 256 MB).")
     try:
         image = decode_image_bytes(data)
     except ValueError as exc:

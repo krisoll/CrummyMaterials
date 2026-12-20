@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const MAX_UPLOAD = 25 * 1024 * 1024;
+  const MAX_UPLOAD = 256 * 1024 * 1024;
   const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
   const ERODE_MIN = -20;
   const ERODE_MAX = 20;
@@ -1110,7 +1110,7 @@
     if (!ALLOWED_TYPES.includes(type) && !(type === '' && extOk)) {
       return 'Unsupported file type. Use PNG, JPG, or WebP.';
     }
-    if (file.size > MAX_UPLOAD) return 'Image is too large (max 25 MB).';
+    if (file.size > MAX_UPLOAD) return 'Image is too large (max 256 MB).';
     if (file.size === 0) return 'That file is empty.';
     return null;
   }

@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.15.0)
+## Rust + Tauri app (0.15.1)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -128,6 +128,9 @@ Notes:
   automatically, download and install the `.deb` from the Releases page.
 - 0.15.0 is the first release that contains the updater; 0.14.0 and earlier
   need a one-time manual install of 0.15.0 before automatic updates apply.
+- 0.15.1 raises local image upload limits to 256 MB (reference and Background
+  Remover) and disables Tauri's native drop handler so OS file drag-and-drop
+  reaches the web UI in the desktop window.
 
 ### Linux support
 
@@ -186,7 +189,7 @@ cargo tauri build
 ```
 
 Installers are written to `target\release\bundle\` (NSIS `*-setup.exe` and
-MSI). Pushing a tag such as `v0.15.0` runs
+MSI). Pushing a tag such as `v0.15.1` runs
 `.github/workflows/release.yml`, which runs the Rust tests, builds the
 installers on Windows, and publishes them to
 [GitHub Releases](https://github.com/krisoll/CrummyMaterials/releases). Updates
@@ -215,7 +218,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.15.0 Rust app
+### Known gaps in the 0.15.1 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -373,7 +376,7 @@ RMBG-2.0 download source.
 ## Using the workbench
 
 - **Conditioning** — pick *Text prompt* (with example chips) or *Reference
-  image* (drag-and-drop / browse; PNG, JPG, or WebP up to 12 MB). A new image
+  image* (drag-and-drop / browse; PNG, JPG, or WebP up to 256 MB). A new image
   opens the **reference crop editor** first. **Free transform** (default) lets
   you drag the four corners onto a surface in perspective, drag inside the quad
   to move it, and use the mouse wheel or `+`/`-` to scale it; press `1`-`4` or
@@ -843,7 +846,7 @@ Background Remover:
 - `POST /api/bg/model/download` — starts downloading RMBG-2.0 if missing (or
   loading it if already present) in a background thread; returns the status.
   Try the official gated repo first (with `HF_TOKEN`), then the pinned mirror.
-- `POST /api/bg/remove` — multipart `file` (PNG/JPG/WebP, max 25 MB); returns
+- `POST /api/bg/remove` — multipart `file` (PNG/JPG/WebP, max 256 MB); returns
   `201` with result metadata (`id`, `filename`, `width`, `height`, `seconds`,
   `created_at`, `urls`). Returns `409` if the model is not downloaded yet.
 - `GET /api/bg/results` — recent results (newest first)
@@ -894,7 +897,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.15.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.15.1.zip
 ```
 
 ## Notes and limitations

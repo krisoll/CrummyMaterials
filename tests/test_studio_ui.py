@@ -127,6 +127,10 @@ def test_rust_server_embeds_studio_assets_and_paths():
     assert '"createUpdaterArtifacts": true' in tauri_conf
     assert "releases/latest/download/latest.json" in tauri_conf
     assert "TAURI_UPDATER_PUBKEY_PLACEHOLDER" not in tauri_conf
+    server_config = (ROOT / "crates" / "crummy-server" / "src" / "config.rs").read_text(encoding="utf-8")
+    assert "MAX_UPLOAD_BYTES: usize = 256 * 1024 * 1024" in server_config
+    assert "MAX_BG_UPLOAD_BYTES: usize = 256 * 1024 * 1024" in server_config
+    assert "DefaultBodyLimit::max(300 * 1024 * 1024)" in app_rs
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "TAURI_SIGNING_PRIVATE_KEY" in workflow and "updaterJsonPreferNsis: true" in workflow
     projects_rs = (ROOT / "crates" / "crummy-server" / "src" / "projects.rs").read_text(encoding="utf-8")
@@ -139,6 +143,7 @@ def test_rust_server_embeds_studio_assets_and_paths():
         assert token in worker_rs, token
     tauri_rs = (ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
     assert "RunEvent::Exit" in tauri_rs and "cleanup_cache" in tauri_rs
+    assert "disable_drag_drop_handler" in tauri_rs
     for token in ("tauri_plugin_updater", "download_and_install", "run_updater", "new_with_update"):
         assert token in tauri_rs, token
     main_py = (ROOT / "app" / "main.py").read_text(encoding="utf-8")

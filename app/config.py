@@ -22,7 +22,7 @@ RMBG_MIRROR_REPO_ID = "camenduru/RMBG-2.0"
 RMBG_MIRROR_REVISION = "00e2d9a92347d951e65d1c73f44fce8e04095189"
 RMBG_LICENSE_NAME = "BRIA RMBG-2.0 (CC BY-NC 4.0, non-commercial use)"
 RMBG_LICENSE_URL = "https://huggingface.co/briaai/RMBG-2.0"
-MAX_BG_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_BG_UPLOAD_BYTES = 256 * 1024 * 1024
 BG_MAX_SIDE = 8192
 
 OUTPUT_DIR = Path(os.environ.get("CRUMMY_OUTPUT_DIR", str(BASE_DIR / "outputs"))).resolve()
@@ -60,7 +60,7 @@ SIZE_RENDER_BASE = {
 SUPPORTED_SIZES = tuple(SIZE_RENDER_BASE)
 
 MAX_CANDIDATES = 8
-MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 
 
 def size_plan(size: int) -> dict:

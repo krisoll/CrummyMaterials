@@ -995,6 +995,16 @@
     }, true);
   }
 
+  function initFileDropGuard() {
+    for (const type of ['dragover', 'drop']) {
+      window.addEventListener(type, (event) => {
+        if (event.target.closest && event.target.closest('.dropzone, .palette-drop')) return;
+        event.preventDefault();
+        if (type === 'drop' && event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+      }, false);
+    }
+  }
+
   function initDialogs() {
     const shortcuts = document.getElementById('shortcuts-dialog');
     const close = document.getElementById('shortcuts-close');
@@ -1014,6 +1024,7 @@
     initStatusBar();
     initShortcuts();
     initNativeExport();
+    initFileDropGuard();
     initDialogs();
     initUpdater();
     updateProjectChip();

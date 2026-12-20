@@ -238,6 +238,9 @@ pub fn run() {
                 .title("CrummyMaterials")
                 .inner_size(1480.0, 960.0)
                 .min_inner_size(1080.0, 700.0)
+                // Let WebView2 deliver HTML5 drag/drop events for files; Tauri's
+                // native drop handler otherwise swallows OS file drops.
+                .disable_drag_drop_handler()
                 .build()?;
             Ok(())
         })

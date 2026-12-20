@@ -357,7 +357,7 @@ def decode_image_bytes(data: bytes) -> Image.Image:
     if not data:
         raise ValueError("Upload an image first.")
     if len(data) > MAX_BG_UPLOAD_BYTES:
-        raise ValueError("Image is too large (max 25 MB).")
+        raise ValueError("Image is too large (max 256 MB).")
     try:
         with Image.open(BytesIO(data)) as image:
             image.load()

@@ -225,7 +225,7 @@ async fn read_request_form<S: Send + Sync>(
             .map_err(|e| api_error(StatusCode::BAD_REQUEST, e.body_text()))?;
         read_multipart(&mut multipart, file_field).await
     } else {
-        let bytes = axum::body::to_bytes(request.into_body(), 36 * 1024 * 1024)
+        let bytes = axum::body::to_bytes(request.into_body(), 300 * 1024 * 1024)
             .await
             .map_err(|e| api_error(StatusCode::BAD_REQUEST, format!("Invalid form body: {e}")))?;
         let mut fields = HashMap::new();
@@ -665,7 +665,7 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         if bytes.len() > MAX_UPLOAD_BYTES {
             return Err(api_error(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                "Reference image is too large (max 12 MB).",
+                "Reference image is too large (max 256 MB).",
             ));
         }
         if !bytes.is_empty() {
@@ -1260,7 +1260,7 @@ async fn bg_remove_inner(state: AppState, upload: FormUpload) -> ApiResult<Respo
     if bytes.len() > MAX_BG_UPLOAD_BYTES {
         return Err(api_error(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "Image is too large (max 25 MB).",
+            "Image is too large (max 256 MB).",
         ));
     }
     let decoded = image::load_from_memory(&bytes).map_err(|_| {
@@ -2227,7 +2227,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/updates/check", post(updates_check))
         .route("/api/updates/install", post(updates_install))
         .fallback(fallback)
-        .layer(DefaultBodyLimit::max(36 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(300 * 1024 * 1024))
         .layer(middleware::from_fn(no_store))
         .with_state(state)
 }

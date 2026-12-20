@@ -86,7 +86,7 @@
     'Warm terracotta clay plaster, hand-troweled',
     'Black leather with fine pebbled grain and soft sheen',
   ];
-  const MAX_UPLOAD = 12 * 1024 * 1024;
+  const MAX_UPLOAD = 256 * 1024 * 1024;
   const REF_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
   const MAX_PALETTE_BYTES = 1024 * 1024;
   const PALETTE_MAX_COLORS = 256;
@@ -1099,7 +1099,7 @@
       return;
     }
     if (file.size > MAX_UPLOAD) {
-      showFormError('Reference image is too large (max 12 MB).');
+      showFormError('Reference image is too large (max 256 MB).');
       return;
     }
     clearFormError();

@@ -26,9 +26,9 @@ pub const RMBG_REQUIRED_FILES: [&str; 5] = [
     "preprocessor_config.json",
 ];
 
-pub const MAX_BG_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+pub const MAX_BG_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 pub const BG_MAX_SIDE: u32 = 8192;
-pub const MAX_UPLOAD_BYTES: usize = 12 * 1024 * 1024;
+pub const MAX_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_CANDIDATES: i64 = 8;
 pub const DEFAULT_NEGATIVE_PROMPT: &str = "blurry, low quality, distorted, visible seams, watermark, text, logo, strong directional lighting, hard shadows";
 pub const NATIVE_SIZE: u32 = 512;
