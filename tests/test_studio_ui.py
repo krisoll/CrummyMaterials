@@ -84,6 +84,10 @@ def test_studio_shell_structure():
         'id="photo-seam-badge"',
         'id="photo-variants"',
         'id="photo-variant-warning"',
+        'id="viewer-mode-title"',
+        'data-view="cube"',
+        'data-view="terrain"',
+        'Noised terrain',
     ):
         assert token in index, token
 
@@ -126,7 +130,7 @@ def test_studio_layout_script_and_styles():
         assert token in layout, token
     assert "localStorage" in layout
     app_js = (STATIC / "app.js").read_text(encoding="utf-8")
-    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material", "updatePhotoPreview", "reapplyPhotoSettings", "photo-preview-tile", "photo-settings-panel", "runPhotoAutoStrength", "loadPhotoPresets", "applyPhotoPreset", "photoAutoStrength", "setSeamBadge", "photo-align-seam", "photo-preset", "photo-variants", "photoPreviewFromJob", "photoNeedsVariation", "onPhotoVariantsChanged", "PHOTO_MULTI_VARIANT_DEFAULT", "Multiple variants need"):
+    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material", "updatePhotoPreview", "reapplyPhotoSettings", "photo-preview-tile", "photo-settings-panel", "runPhotoAutoStrength", "loadPhotoPresets", "applyPhotoPreset", "photoAutoStrength", "setSeamBadge", "photo-align-seam", "photo-preset", "photo-variants", "photoPreviewFromJob", "photoNeedsVariation", "onPhotoVariantsChanged", "PHOTO_MULTI_VARIANT_DEFAULT", "Multiple variants need", "VIEWER_VIEWS", "buildCubeMesh", "buildTerrainMesh", "terrainHeight", "viewer-mode-title", "Noised terrain", "Material cube"):
         assert token in app_js, token
 
     css = (STATIC / "studio.css").read_text(encoding="utf-8")
@@ -159,7 +163,7 @@ def test_rust_server_embeds_studio_assets_and_paths():
     for token in ("studio.css", "layout.js", "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"', '"/api/export/pbr"', '"/api/export/bg"', '"/api/projects/save"', '"/api/projects/open"', '"/api/projects/new"', '"/api/updates/status"', '"/api/updates/check"', '"/api/updates/install"', '"/api/photo/preview"', '"/api/photo/auto-strength"', '"/api/photo/presets"', '"/api/jobs/{job_id}/candidates/{index}/photo-settings"', "photo_effective", "Multiple Photo Material variants need Variation above 0"):
         assert token in app_rs, token
     photo_rs = (ROOT / "crates" / "crummy-server" / "src" / "photo.rs").read_text(encoding="utf-8")
-    for token in ("rustfft", "periodic_smooth", "seamless_photo", "best_seam_offsets", "histogram_match", "periodic_micro_noise", "effective_settings", "auto_strength", "presets_json", "apply_preset", "photo_effective", "correction_band", "edge_taper", "align_seam", "delight", "variation"):
+    for token in ("rustfft", "periodic_smooth", "seamless_photo", "best_seam_offsets", "histogram_match", "periodic_micro_noise", "effective_settings", "auto_strength", "presets_json", "apply_preset", "photo_effective", "correction_band", "edge_taper", "align_seam", "delight", "variation", "crop_zoom", "crop_offset_x", "crop_offset_y", "grade_brightness", "grade_contrast", "grade_saturation", "grade_hue", "square_fit_effective", "grade_rgb"):
         assert token in photo_rs, token
     cargo = (ROOT / "crates" / "crummy-server" / "Cargo.toml").read_text(encoding="utf-8")
     assert 'rustfft = "6"' in cargo

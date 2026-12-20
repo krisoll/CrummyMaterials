@@ -1693,3 +1693,8 @@ body.filmstrip-hidden #results .candidate-grid {
   cursor: not-allowed;
   filter: saturate(0.35) brightness(0.65);
 }
+
+#viewer-mode-tabs.segmented.small .seg-btn {
+  padding: 6px 9px;
+  font-size: 11px;
+}

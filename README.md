@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.18.1)
+## Rust + Tauri app (0.19.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -124,6 +124,17 @@ Photo Material's seamless step is no longer a single strength knob, and the same
 ### Variants need variation (0.18.1)
 
 Selecting 2 or 4 variants in Photo Material while **Variation** is 0 now automatically raises Variation to **40%**, so a multi-variant job produces distinct materials instead of identical copies. Dragging Variation back to 0 with 2 or 4 variants selected shows an inline warning and disables **Create seamless material** until Variants is set back to 1 or Variation is raised again. Single-variant Photo Material stays deterministic at Variation 0 by default. Reset restores Variation 0 and shows the warning if 2 or 4 variants are still selected. At the API level, faithful Photo Material jobs with 2-4 candidates and Variation 0 are rejected with HTTP 400; a single candidate at Variation 0 remains valid.
+
+### Visible variation, cube and noised terrain preview shapes (0.19.0)
+
+Photo Material **Variation** now changes how each variant looks, not only small derived-map offsets. With Variation above 0, each seed deterministically reframes the crop (seeded zoom into the photo and slide inside the available margin), applies a seeded pointwise color grade (brightness, contrast, saturation and hue rotation), varies the surface derivation more strongly (detail radius, height mix, relief, roughness base, AO strength, correction band, edge taper, de-light, seam strength and micro-detail) and adds richer periodic four-octave micro-detail (up to ~5% height amplitude at 100%). At 100% variation the framing zoom reaches 1.5x, brightness moves by up to 22%, contrast by up to 35%, saturation by up to 45% and hue by up to 28 degrees. Variation 0 remains byte-identical to the legacy deterministic pipeline, and a requested 100% seam strength is never reduced by variation jitter so variants stay seam-good. Requested settings stay in `photo`; the effective framing, grade and derivation values are written to `generator.photo_effective` and `material.json`. Preview, auto strength, job creation and re-apply share the same Rust path, so preview and final Base Color still match pixel-for-pixel. At the 40% auto variation used for multi-variant jobs, four variants differ clearly in Base Color, Normal, Roughness and AO.
+
+The PBR preview now offers two extra test shapes alongside **Sphere** and **Tiled plane**:
+
+- **Cube** (*Material cube*): a rounded, subdivided cube built from six welded faces with analytic tangents and bitangents, each face showing one tile of the material for inspecting hard edges and planar faces.
+- **Noised terrain** (*Noised terrain*): a deterministic fractal-noise heightfield mesh (132 x 132 segments, five octave value-noise terrain with ridged crests, analytic normals/tangents and 2.5 x 2.5 repeated material tiles) for inspecting height displacement, normals and tiling on rolling slopes.
+
+Both shapes are rendered by the existing WebGL 2 PBR viewer, respond to the Light, Relief and Roughness controls, drag-to-orbit and scroll-to-zoom, and keep the existing Point sampling toggle.
 
 ### Auto-update (0.15.0)
 
@@ -252,7 +263,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.18.1 Rust app
+### Known gaps in the 0.19.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -931,7 +942,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.18.1.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.19.0.zip
 ```
 
 ## Notes and limitations

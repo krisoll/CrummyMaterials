@@ -46,8 +46,19 @@ pub struct PhotoSettings {
     pub variation: f64,
     /// Seed used for variation and optional seam alignment.
     pub seed: u32,
-    /// Effective micro-detail amplitude (0-0.03), written by `effective_settings`.
+    /// Effective micro-detail amplitude (0-0.06), written by `effective_settings`.
     pub micro_detail: f64,
+    /// Seeded framing variation: 1.0 = untouched centre square, up to 1.6 = a
+    /// tighter crop. Offsets in [-1, 1] move the crop inside the available margin.
+    pub crop_zoom: f64,
+    pub crop_offset_x: f64,
+    pub crop_offset_y: f64,
+    /// Seeded pointwise color grade (identity = 1.0 / 1.0 / 1.0 / 0 degrees).
+    pub grade_brightness: f64,
+    pub grade_contrast: f64,
+    pub grade_saturation: f64,
+    /// Hue rotation in degrees, clamped to [-35, 35].
+    pub grade_hue: f64,
 }
 
 impl Default for PhotoSettings {
@@ -68,6 +79,13 @@ impl Default for PhotoSettings {
             variation: 0.0,
             seed: 0,
             micro_detail: 0.0,
+            crop_zoom: 1.0,
+            crop_offset_x: 0.0,
+            crop_offset_y: 0.0,
+            grade_brightness: 1.0,
+            grade_contrast: 1.0,
+            grade_saturation: 1.0,
+            grade_hue: 0.0,
         }
     }
 }
@@ -93,7 +111,14 @@ impl PhotoSettings {
             delight: self.delight.clamp(0.0, 1.0),
             variation: self.variation.clamp(0.0, 1.0),
             seed: self.seed,
-            micro_detail: self.micro_detail.clamp(0.0, 0.03),
+            micro_detail: self.micro_detail.clamp(0.0, 0.06),
+            crop_zoom: self.crop_zoom.clamp(1.0, 1.6),
+            crop_offset_x: self.crop_offset_x.clamp(-1.0, 1.0),
+            crop_offset_y: self.crop_offset_y.clamp(-1.0, 1.0),
+            grade_brightness: self.grade_brightness.clamp(0.5, 1.5),
+            grade_contrast: self.grade_contrast.clamp(0.5, 1.5),
+            grade_saturation: self.grade_saturation.clamp(0.3, 1.8),
+            grade_hue: self.grade_hue.clamp(-35.0, 35.0),
         }
     }
 
@@ -115,6 +140,13 @@ impl PhotoSettings {
             "variation": s.variation,
             "seed": s.seed,
             "micro_detail": s.micro_detail,
+            "crop_zoom": s.crop_zoom,
+            "crop_offset_x": s.crop_offset_x,
+            "crop_offset_y": s.crop_offset_y,
+            "grade_brightness": s.grade_brightness,
+            "grade_contrast": s.grade_contrast,
+            "grade_saturation": s.grade_saturation,
+            "grade_hue": s.grade_hue,
         })
     }
 }
@@ -248,6 +280,14 @@ pub fn effective_settings(base: &PhotoSettings, seed: u32) -> PhotoSettings {
     out.seed = seed;
     if s.variation <= 0.0 {
         out.micro_detail = 0.0;
+        // Identity framing and color grade (also covers old stored settings).
+        out.crop_zoom = 1.0;
+        out.crop_offset_x = 0.0;
+        out.crop_offset_y = 0.0;
+        out.grade_brightness = 1.0;
+        out.grade_contrast = 1.0;
+        out.grade_saturation = 1.0;
+        out.grade_hue = 0.0;
         return out;
     }
     let v = s.variation.clamp(0.0, 1.0);
@@ -255,17 +295,122 @@ pub fn effective_settings(base: &PhotoSettings, seed: u32) -> PhotoSettings {
     let jitter = |rng: &mut Rng64, value: f64, span: f64, lo: f64, hi: f64| -> f64 {
         (value + rng.signed() * v * span).clamp(lo, hi)
     };
-    out.detail_radius = jitter(&mut rng, s.detail_radius, 3.0, 1.0, 10.0);
-    out.height_mix = jitter(&mut rng, s.height_mix, 0.25, 0.0, 1.0);
-    out.normal_strength = jitter(&mut rng, s.normal_strength, 2.0, 0.0, 10.0);
-    out.roughness_base = jitter(&mut rng, s.roughness_base, 0.14, 0.05, 0.98);
-    out.ao_strength = jitter(&mut rng, s.ao_strength, 0.25, 0.0, 1.0);
-    out.correction_band = jitter(&mut rng, s.correction_band, 25.0, 5.0, 100.0);
-    out.edge_taper = jitter(&mut rng, s.edge_taper, 15.0, 0.0, 50.0);
-    out.delight = jitter(&mut rng, s.delight, 0.2, 0.0, 1.0);
-    // Small correction blend jitter around the requested strength.
-    out.seam_strength = (s.seam_strength * (1.0 + rng.signed() * v * 0.03)).clamp(0.0, 1.0);
-    out.micro_detail = (v * 0.025).clamp(0.0, 0.03);
+    // Framing: zoom into the cropped photo and slide the crop inside the margin.
+    // At 100% variation the zoom reaches 1.5x and offsets use the full margin.
+    out.crop_zoom = (1.0 + rng.next_unit() * v * 0.5).clamp(1.0, 1.6);
+    out.crop_offset_x = (rng.signed() * v).clamp(-1.0, 1.0);
+    out.crop_offset_y = (rng.signed() * v).clamp(-1.0, 1.0);
+    // Color grade: brightness, contrast, saturation and hue rotation.
+    out.grade_brightness = jitter(&mut rng, 1.0, 0.22, 0.5, 1.5);
+    out.grade_contrast = jitter(&mut rng, 1.0, 0.35, 0.5, 1.5);
+    out.grade_saturation = jitter(&mut rng, 1.0, 0.45, 0.3, 1.8);
+    out.grade_hue = (rng.signed() * v * 28.0).clamp(-35.0, 35.0);
+    // Surface derivation with wide enough spans to read on the preview shapes.
+    out.detail_radius = jitter(&mut rng, s.detail_radius, 6.0, 1.0, 10.0);
+    out.height_mix = jitter(&mut rng, s.height_mix, 0.5, 0.0, 1.0);
+    out.normal_strength = jitter(&mut rng, s.normal_strength, 5.0, 0.0, 10.0);
+    out.roughness_base = jitter(&mut rng, s.roughness_base, 0.32, 0.05, 0.98);
+    out.ao_strength = jitter(&mut rng, s.ao_strength, 0.55, 0.0, 1.0);
+    out.correction_band = jitter(&mut rng, s.correction_band, 50.0, 5.0, 100.0);
+    out.edge_taper = jitter(&mut rng, s.edge_taper, 30.0, 0.0, 50.0);
+    out.delight = jitter(&mut rng, s.delight, 0.4, 0.0, 1.0);
+    // Small correction blend jitter around the requested strength. A requested
+    // 100% stays at 100% so every variant remains seam-safe.
+    let seam_jitter = rng.signed() * v * 0.02;
+    out.seam_strength = if s.seam_strength >= 1.0 {
+        1.0
+    } else {
+        (s.seam_strength * (1.0 + seam_jitter)).clamp(0.0, 1.0)
+    };
+    out.micro_detail = (v * 0.05).clamp(0.0, 0.06);
+    out
+}
+
+/// Apply the effective framing variation before the usual square resize. With
+/// the identity framing (variation 0) this is exactly `square_fit_rgb`.
+pub fn square_fit_effective(source: &RgbImage, size: u32, settings: &PhotoSettings) -> RgbImage {
+    let s = settings.sanitized();
+    if (s.crop_zoom - 1.0).abs() < 1e-9
+        && s.crop_offset_x.abs() < 1e-9
+        && s.crop_offset_y.abs() < 1e-9
+    {
+        return square_fit_rgb(source, size);
+    }
+    let w = source.width() as i64;
+    let h = source.height() as i64;
+    let side = w.min(h).max(1);
+    let sx = (w - side) / 2;
+    let sy = (h - side) / 2;
+    let zoom = s.crop_zoom.max(1.0);
+    let region = (side as f64 / zoom).max(1.0);
+    let margin = ((side as f64 - region) * 0.5).max(0.0);
+    let cx = sx as f64 + side as f64 * 0.5 + s.crop_offset_x.clamp(-1.0, 1.0) * margin;
+    let cy = sy as f64 + side as f64 * 0.5 + s.crop_offset_y.clamp(-1.0, 1.0) * margin;
+    let rw = (region.round() as i64).clamp(1, side);
+    let max_x = sx + side - rw;
+    let max_y = sy + side - rw;
+    let x0 = ((cx - rw as f64 * 0.5).round() as i64).clamp(sx, max_x.max(sx));
+    let y0 = ((cy - rw as f64 * 0.5).round() as i64).clamp(sy, max_y.max(sy));
+    let cropped =
+        image::imageops::crop_imm(source, x0 as u32, y0 as u32, rw as u32, rw as u32).to_image();
+    if rw as u32 == size {
+        cropped
+    } else {
+        image::imageops::resize(&cropped, size, size, FilterType::Lanczos3)
+    }
+}
+
+/// Pointwise color grade: brightness, contrast (pivot 0.5), saturation and a
+/// YIQ hue rotation. The identity grade returns the image untouched, so
+/// variation 0 remains byte-identical to the legacy pipeline.
+fn grade_rgb(rgb: &RgbImage, settings: &PhotoSettings) -> RgbImage {
+    let s = settings.sanitized();
+    let (brightness, contrast, saturation, hue) = (
+        s.grade_brightness,
+        s.grade_contrast,
+        s.grade_saturation,
+        s.grade_hue,
+    );
+    if (brightness - 1.0).abs() < 1e-9
+        && (contrast - 1.0).abs() < 1e-9
+        && (saturation - 1.0).abs() < 1e-9
+        && hue.abs() < 1e-9
+    {
+        return rgb.clone();
+    }
+    let angle = hue.to_radians();
+    let ca = angle.cos();
+    let sa = angle.sin();
+    let mut out = rgb.clone();
+    for p in out.pixels_mut() {
+        let mut v = [
+            p[0] as f64 / 255.0,
+            p[1] as f64 / 255.0,
+            p[2] as f64 / 255.0,
+        ];
+        for channel in v.iter_mut() {
+            let mut x = *channel * brightness;
+            x = (x - 0.5) * contrast + 0.5;
+            *channel = x;
+        }
+        let luma = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        for channel in v.iter_mut() {
+            *channel = luma + (*channel - luma) * saturation;
+        }
+        let y = 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+        let i = 0.596 * v[0] - 0.274 * v[1] - 0.322 * v[2];
+        let q = 0.211 * v[0] - 0.523 * v[1] + 0.312 * v[2];
+        let i2 = i * ca - q * sa;
+        let q2 = i * sa + q * ca;
+        let graded = [
+            y + 0.956 * i2 + 0.621 * q2,
+            y - 0.272 * i2 - 0.647 * q2,
+            y - 1.106 * i2 + 1.703 * q2,
+        ];
+        p[0] = (graded[0].clamp(0.0, 1.0) * 255.0).round() as u8;
+        p[1] = (graded[1].clamp(0.0, 1.0) * 255.0).round() as u8;
+        p[2] = (graded[2].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
     out
 }
 
@@ -843,7 +988,7 @@ fn periodic_micro_noise(n: usize, seed: u32, amplitude: f32) -> Vec<f32> {
     if amplitude <= 0.0 || n == 0 {
         return out;
     }
-    let octaves: [(usize, f32); 3] = [(8, 0.5), (16, 0.3), (32, 0.2)];
+    let octaves: [(usize, f32); 4] = [(6, 0.45), (12, 0.3), (24, 0.17), (48, 0.08)];
     for (oi, (cells, weight)) in octaves.iter().enumerate() {
         let grid_n = (*cells).clamp(2, n.max(2));
         let mut rng = Rng64(
@@ -907,7 +1052,8 @@ pub struct PhotoMaps {
 /// carry the effective (varied) values from `effective_settings`.
 pub fn derive_photo_maps(square_rgb: &RgbImage, settings: &PhotoSettings) -> PhotoMaps {
     let s = settings.sanitized();
-    let seamless = seamless_photo(square_rgb, &s);
+    let graded = grade_rgb(square_rgb, &s);
+    let seamless = seamless_photo(&graded, &s);
     let n = seamless.width() as usize;
     let mut lum = vec![0.0f32; n * n];
     for y in 0..n {
@@ -1016,7 +1162,7 @@ pub fn write_native_maps(
     let source = image::open(reference_path)
         .map_err(|e| format!("Could not read reference photo: {e}"))?
         .to_rgb8();
-    let square = square_fit_rgb(&source, native_size);
+    let square = square_fit_effective(&source, native_size, settings);
     let maps = derive_photo_maps(&square, settings);
     let native = cand_dir.join(crate::material_export::NATIVE_DIR);
     fs::create_dir_all(&native).map_err(|e| e.to_string())?;
@@ -1085,7 +1231,7 @@ pub fn render_preview_info(
     let tile = if tile >= 2 { 2 } else { 1 };
     let base = base_settings.sanitized();
     let effective = effective_settings(&base, base.seed);
-    let square = square_fit_rgb(reference, size);
+    let square = square_fit_effective(reference, size, &effective);
     let maps = derive_photo_maps(&square, &effective);
     let seam = basecolor_seam(&maps.basecolor);
     let single = select_preview_map(&maps, map);
@@ -1113,8 +1259,9 @@ pub fn render_preview(
 /// for the given settings and seed. Returns `{strength, verdict, seam, effective}`.
 pub fn auto_strength(reference: &RgbImage, base_settings: &PhotoSettings, size: u32) -> Value {
     let size = size.clamp(32, 512);
-    let square = square_fit_rgb(reference, size);
     let base = base_settings.sanitized();
+    let base_effective = effective_settings(&base, base.seed);
+    let square = square_fit_effective(reference, size, &base_effective);
     let evaluate = |strength: f64| -> (PhotoSettings, Value) {
         let mut trial = base.clone();
         trial.seam_strength = strength.clamp(0.0, 1.0);
@@ -1289,7 +1436,7 @@ pub fn rebuild_candidate(
 
 /// Derive maps at an arbitrary target size directly (used by previews/tests).
 pub fn derive_at(reference: &RgbImage, size: u32, settings: &PhotoSettings) -> PhotoMaps {
-    let square = square_fit_rgb(reference, size);
+    let square = square_fit_effective(reference, size, settings);
     derive_photo_maps(&square, settings)
 }
 
@@ -1337,6 +1484,13 @@ mod tests {
             delight: 4.0,
             variation: -1.0,
             micro_detail: 9.0,
+            crop_zoom: 9.0,
+            crop_offset_x: -9.0,
+            crop_offset_y: 9.0,
+            grade_brightness: -1.0,
+            grade_contrast: 9.0,
+            grade_saturation: 9.0,
+            grade_hue: 999.0,
             ..Default::default()
         }
         .sanitized();
@@ -1351,7 +1505,14 @@ mod tests {
         assert_eq!(s.color_space, "srgb");
         assert_eq!(s.delight, 1.0);
         assert_eq!(s.variation, 0.0);
-        assert_eq!(s.micro_detail, 0.03);
+        assert_eq!(s.micro_detail, 0.06);
+        assert_eq!(s.crop_zoom, 1.6);
+        assert_eq!(s.crop_offset_x, -1.0);
+        assert_eq!(s.crop_offset_y, 1.0);
+        assert_eq!(s.grade_brightness, 0.5);
+        assert_eq!(s.grade_contrast, 1.5);
+        assert_eq!(s.grade_saturation, 1.8);
+        assert_eq!(s.grade_hue, 35.0);
     }
 
     #[test]
@@ -1371,12 +1532,36 @@ mod tests {
             preserve_color: true,
             align_seam: true,
             delight: 0.8,
-            variation: 0.5,
+            variation: 0.0,
             ..Default::default()
         };
         let eff = effective_settings(&modes, 7);
         let maps_zero_modes = derive_at(&src, 128, &eff);
         assert_eq!(maps_zero_modes.basecolor.as_raw(), src.as_raw());
+        // With variation on, the photo itself is reframed/graded but still not
+        // seam-corrected at strength 0.
+        let varied_zero = effective_settings(
+            &PhotoSettings {
+                seam_strength: 0.0,
+                variation: 0.8,
+                seed: 5,
+                ..Default::default()
+            },
+            5,
+        );
+        let maps_varied_zero = derive_at(&src, 128, &varied_zero);
+        let mean_diff = maps_varied_zero
+            .basecolor
+            .as_raw()
+            .iter()
+            .zip(src.as_raw())
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .sum::<i32>() as f64
+            / src.as_raw().len() as f64;
+        assert!(
+            mean_diff > 2.0,
+            "varied source differs from raw source: {mean_diff}"
+        );
 
         let maps1 = derive_at(&src, 128, &PhotoSettings::default());
         let seam = basecolor_seam(&maps1.basecolor);
@@ -1713,7 +1898,16 @@ mod tests {
         assert!(eff_a.roughness_base >= 0.05 && eff_a.roughness_base <= 0.98);
         assert!(eff_a.ao_strength >= 0.0 && eff_a.ao_strength <= 1.0);
         assert!(eff_a.delight >= 0.0 && eff_a.delight <= 1.0);
-        assert!(eff_a.micro_detail > 0.0 && eff_a.micro_detail <= 0.03);
+        assert!(eff_a.micro_detail > 0.0 && eff_a.micro_detail <= 0.06);
+        assert!(eff_a.crop_zoom >= 1.0 && eff_a.crop_zoom <= 1.6);
+        assert!(eff_a.crop_offset_x >= -1.0 && eff_a.crop_offset_x <= 1.0);
+        assert!(eff_a.crop_offset_y >= -1.0 && eff_a.crop_offset_y <= 1.0);
+        assert!(eff_a.grade_brightness >= 0.5 && eff_a.grade_brightness <= 1.5);
+        assert!(eff_a.grade_contrast >= 0.5 && eff_a.grade_contrast <= 1.5);
+        assert!(eff_a.grade_saturation >= 0.3 && eff_a.grade_saturation <= 1.8);
+        assert!(eff_a.grade_hue >= -35.0 && eff_a.grade_hue <= 35.0);
+        assert_ne!(eff_a.crop_zoom, eff_b.crop_zoom);
+        assert_ne!(eff_a.to_json(), eff_b.to_json());
         assert!((eff_a.seam_strength - 1.0).abs() <= 0.025);
         assert_eq!(eff_a.seed, 7);
         assert_eq!(eff_b.seed, 8);
@@ -1750,6 +1944,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn variation_changes_basecolor_visibly_and_keeps_seam_good() {
+        let src = sample_image();
+        let varied = PhotoSettings {
+            variation: 0.4,
+            ..Default::default()
+        };
+        let eff0 = effective_settings(&varied, 0);
+        let eff1 = effective_settings(&varied, 1);
+        let maps0 = derive_at(&src, 128, &eff0);
+        let maps1 = derive_at(&src, 128, &eff1);
+        let mean_diff = maps0
+            .basecolor
+            .as_raw()
+            .iter()
+            .zip(maps1.basecolor.as_raw())
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .sum::<i32>() as f64
+            / maps0.basecolor.as_raw().len() as f64;
+        assert!(
+            mean_diff > 2.0,
+            "40% variation should visibly change Base Color (mean diff {mean_diff})"
+        );
+        // Normal, height, roughness and AO all follow the stronger derivation jitter.
+        let normal_diff = maps0
+            .normal_gl
+            .as_raw()
+            .iter()
+            .zip(maps1.normal_gl.as_raw())
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .sum::<i32>() as f64
+            / maps0.normal_gl.as_raw().len() as f64;
+        let rough_diff = maps0
+            .roughness
+            .as_raw()
+            .iter()
+            .zip(maps1.roughness.as_raw())
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .sum::<i32>() as f64
+            / maps0.roughness.as_raw().len() as f64;
+        assert!(normal_diff > 1.0, "normal diff {normal_diff}");
+        assert!(rough_diff > 1.0, "roughness diff {rough_diff}");
+        let seam0 = basecolor_seam(&maps0.basecolor);
+        let seam1 = basecolor_seam(&maps1.basecolor);
+        assert_eq!(seam0["verdict"], "good", "{seam0}");
+        assert_eq!(seam1["verdict"], "good", "{seam1}");
     }
 
     #[test]

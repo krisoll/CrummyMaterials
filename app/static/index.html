@@ -324,7 +324,7 @@
             <button type="button" class="ghost-btn" id="photo-tune-btn">Tune preview</button>
             <button type="button" class="primary-btn" id="photo-reapply-btn" hidden><span id="photo-reapply-label">Re-apply to material</span></button>
           </div>
-          <p class="note">Seam strength 100% makes the photo mathematically seamless; lower values keep more original low-frequency shading. <strong>Auto</strong> finds the lowest strength that still reaches a good seam verdict. The viewport previews the 2 x 2 tiled result live; the badge shows the Base Color seam verdict. With Variation above 0 the same seed always gives the same result. Re-apply rebuilds the selected material from its stored photo without running the AI model.</p>
+          <p class="note">Seam strength 100% makes the photo mathematically seamless; lower values keep more original low-frequency shading. <strong>Auto</strong> finds the lowest strength that still reaches a good seam verdict. The viewport previews the 2 x 2 tiled result live; the badge shows the Base Color seam verdict. With Variation above 0 each seed also reframes the crop (zoom and offset), applies a seeded color grade, varies the surface settings more strongly and adds periodic micro-detail, so variants look distinct; the same seed always gives the same result. Re-apply rebuilds the selected material from its stored photo without running the AI model.</p>
         </section>
 
         <section class="panel palette-panel">
@@ -468,12 +468,14 @@
               <div class="viewer-head">
                 <div>
                   <div class="kicker">PBR PREVIEW</div>
-                  <h2>Material ball</h2>
+                  <h2 id="viewer-mode-title">Material ball</h2>
                 </div>
                 <div class="viewer-tools">
                   <div class="viewer-modes segmented small" id="viewer-mode-tabs">
                     <button type="button" class="seg-btn active" data-view="sphere">Sphere</button>
                     <button type="button" class="seg-btn" data-view="plane">Tiled plane</button>
+                    <button type="button" class="seg-btn" data-view="cube">Cube</button>
+                    <button type="button" class="seg-btn" data-view="terrain">Noised terrain</button>
                   </div>
                   <button type="button" class="ghost-btn" id="filter-toggle" aria-pressed="false"
                     aria-label="Point (unfiltered) texture sampling"

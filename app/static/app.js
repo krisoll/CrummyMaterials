@@ -184,7 +184,7 @@
     'empty-state', 'progress-panel', 'progress-spinner', 'progress-phase',
     'progress-percent', 'progress-fill', 'progress-note',
     'results', 'result-kicker', 'result-title', 'result-meta', 'download-zip', 'candidate-grid',
-    'detail-panel', 'viewer-mode-tabs', 'filter-toggle', 'gl-canvas', 'gl-fallback',
+    'detail-panel', 'viewer-mode-tabs', 'viewer-mode-title', 'filter-toggle', 'gl-canvas', 'gl-fallback',
     'ctl-light', 'ctl-height', 'ctl-rough', 'ctl-light-val', 'ctl-height-val', 'ctl-rough-val',
     'selected-candidate-title', 'tile-toggle', 'map-tabs', 'map-tile', 'map-stage-label',
     'seam-table', 'viewer-note',
@@ -1401,14 +1401,23 @@
     if (cand) renderMapStage(cand);
   }
 
+  const VIEWER_VIEWS = {
+    sphere: { title: 'Material ball', yaw: 0.65, pitch: 0.22, dist: 3.75, lim: 1.45, minDist: 2.2, maxDist: 7.5, disp: 0.05, cull: true },
+    plane: { title: 'Tiled plane', yaw: -0.45, pitch: 0.34, dist: 4.7, lim: 1.25, minDist: 2.6, maxDist: 9.5, disp: 0.065, cull: false },
+    cube: { title: 'Material cube', yaw: 0.72, pitch: 0.3, dist: 4.6, lim: 1.4, minDist: 2.4, maxDist: 9.0, disp: 0.055, cull: false },
+    terrain: { title: 'Noised terrain', yaw: -0.56, pitch: 0.42, dist: 5.15, lim: 1.35, minDist: 2.9, maxDist: 10.5, disp: 0.045, cull: false },
+  };
+
   function setView(view) {
-    if (view !== 'sphere' && view !== 'plane') return;
+    const cfg = VIEWER_VIEWS[view];
+    if (!cfg) return;
     state.view = view;
     for (const btn of ui['viewer-mode-tabs'].querySelectorAll('[data-view]')) {
       const on = btn.dataset.view === view;
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     }
+    if (ui['viewer-mode-title']) ui['viewer-mode-title'].textContent = cfg.title;
     if (viewer) viewer.setView(view);
   }
 
@@ -3849,6 +3858,175 @@ void main() {
     return { verts, indices };
   }
 
+  function vCross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+
+  function vDot(a, b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  }
+
+  // Rounded cube: six subdivided faces of a cube mapped through a smooth
+  // cube-to-rounded-cube blend. Shared edge positions stay welded, so height
+  // displacement cannot open cracks between faces.
+  function buildCubeMesh(seg = 28, roundness = 0.22) {
+    const faces = [
+      { c: [1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+      { c: [-1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+      { c: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+      { c: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+      { c: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+      { c: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+    ];
+    const cubePoint = (face, u, v) => {
+      const x = face.c[0] + u * face.u[0] + v * face.v[0];
+      const y = face.c[1] + u * face.u[1] + v * face.v[1];
+      const z = face.c[2] + u * face.u[2] + v * face.v[2];
+      const len = Math.hypot(x, y, z) || 1;
+      const k = (1 - roundness) + roundness / len;
+      return [x * k, y * k, z * k];
+    };
+    const side = 0.96;
+    const eps = 1e-3;
+    const row = seg + 1;
+    const verts = new Float32Array(faces.length * row * row * 14);
+    let p = 0;
+    faces.forEach((face) => {
+      for (let j = 0; j <= seg; j++) {
+        const v = -1 + 2 * j / seg;
+        for (let i = 0; i <= seg; i++) {
+          const u = -1 + 2 * i / seg;
+          const pos = cubePoint(face, u, v);
+          const pu = cubePoint(face, u + eps, v);
+          const pv = cubePoint(face, u, v + eps);
+          const T = norm3([(pu[0] - pos[0]) / eps, (pu[1] - pos[1]) / eps, (pu[2] - pos[2]) / eps]);
+          let B = norm3([(pv[0] - pos[0]) / eps, (pv[1] - pos[1]) / eps, (pv[2] - pos[2]) / eps]);
+          let N = norm3(vCross(T, B));
+          if (vDot(N, face.c) < 0) {
+            N = [-N[0], -N[1], -N[2]];
+            B = [-B[0], -B[1], -B[2]];
+          }
+          verts[p++] = pos[0] * side; verts[p++] = pos[1] * side; verts[p++] = pos[2] * side;
+          verts[p++] = N[0]; verts[p++] = N[1]; verts[p++] = N[2];
+          verts[p++] = T[0]; verts[p++] = T[1]; verts[p++] = T[2];
+          verts[p++] = B[0]; verts[p++] = B[1]; verts[p++] = B[2];
+          verts[p++] = i / seg;
+          verts[p++] = j / seg;
+        }
+      }
+    });
+    const faceVerts = row * row;
+    const indices = new Uint32Array(faces.length * seg * seg * 6);
+    let q = 0;
+    for (let f = 0; f < faces.length; f++) {
+      const base = f * faceVerts;
+      for (let j = 0; j < seg; j++) {
+        for (let i = 0; i < seg; i++) {
+          const a = base + j * row + i;
+          const b = a + 1;
+          const c = a + row;
+          const d = c + 1;
+          indices[q++] = a; indices[q++] = b; indices[q++] = c;
+          indices[q++] = b; indices[q++] = d; indices[q++] = c;
+        }
+      }
+    }
+    return { verts, indices };
+  }
+
+  function terrainHash(ix, iz) {
+    let h = Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967295;
+  }
+
+  function valueNoise2D(x, z) {
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fz = z - iz;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sz = fz * fz * (3 - 2 * fz);
+    const a = terrainHash(ix, iz);
+    const b = terrainHash(ix + 1, iz);
+    const c = terrainHash(ix, iz + 1);
+    const d = terrainHash(ix + 1, iz + 1);
+    return (a * (1 - sx) + b * sx) * (1 - sz) + (c * (1 - sx) + d * sx) * sz;
+  }
+
+  // Deterministic fractal noise + ridged crests; x,z are in [-1, 1].
+  function terrainHeight(x, z) {
+    const wx = x * 1.45 + 4.1;
+    const wz = z * 1.45 - 2.7;
+    let sum = 0;
+    let amp = 1;
+    let freq = 1.15;
+    let norm = 0;
+    for (let o = 0; o < 5; o++) {
+      const n = valueNoise2D(wx * freq + o * 13.1, wz * freq - o * 7.7);
+      sum += (n * 2 - 1) * amp;
+      norm += amp;
+      amp *= 0.52;
+      freq *= 2.05;
+    }
+    const fbm = sum / norm;
+    const ridge = 1 - Math.abs(valueNoise2D(wx * 0.82 + 19.3, wz * 0.82 - 8.4) * 2 - 1);
+    const radial = Math.max(0, 1 - (x * x + z * z) * 0.55);
+    const shaped = fbm * 0.68 + (ridge - 0.5) * 0.42 + (radial - 0.55) * 0.18;
+    const rim = Math.max(Math.abs(x), Math.abs(z));
+    const fade = 1 - Math.pow(Math.max(0, (rim - 0.72) / 0.28), 2) * 0.55;
+    return shaped * 0.44 * fade;
+  }
+
+  // Noised terrain test shape: a displaced heightfield mesh with analytic
+  // normals/tangents, UV-mapped with repeated tiles of the PBR material.
+  function buildTerrainMesh(seg = 132) {
+    const row = seg + 1;
+    const tiles = 2.5;
+    const half = 1.36;
+    const eps = 1.5 / seg;
+    const verts = new Float32Array(row * row * 14);
+    let p = 0;
+    for (let j = 0; j <= seg; j++) {
+      const z = -1 + 2 * j / seg;
+      for (let i = 0; i <= seg; i++) {
+        const x = -1 + 2 * i / seg;
+        const wx = x * half;
+        const wz = z * half;
+        const h = terrainHeight(x, z);
+        const hx = (terrainHeight(x + eps, z) - terrainHeight(x - eps, z)) / (2 * eps * half);
+        const hz = (terrainHeight(x, z + eps) - terrainHeight(x, z - eps)) / (2 * eps * half);
+        const T = norm3([1, hx, 0]);
+        let B = norm3([0, hz, 1]);
+        let N = norm3(vCross(T, B));
+        if (N[1] < 0) {
+          N = [-N[0], -N[1], -N[2]];
+          B = [-B[0], -B[1], -B[2]];
+        }
+        verts[p++] = wx; verts[p++] = h; verts[p++] = wz;
+        verts[p++] = N[0]; verts[p++] = N[1]; verts[p++] = N[2];
+        verts[p++] = T[0]; verts[p++] = T[1]; verts[p++] = T[2];
+        verts[p++] = B[0]; verts[p++] = B[1]; verts[p++] = B[2];
+        verts[p++] = (i / seg) * tiles;
+        verts[p++] = (j / seg) * tiles;
+      }
+    }
+    const indices = new Uint32Array(seg * seg * 6);
+    let q = 0;
+    for (let j = 0; j < seg; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a = j * row + i;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices[q++] = a; indices[q++] = b; indices[q++] = c;
+        indices[q++] = b; indices[q++] = d; indices[q++] = c;
+      }
+    }
+    return { verts, indices };
+  }
+
   function loadImage(url) {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -3924,6 +4102,8 @@ void main() {
 
       this.vao.sphere = this._uploadMesh(buildSphereMesh(168, 84));
       this.vao.plane = this._uploadMesh(buildPlaneMesh(180, 3));
+      this.vao.cube = this._uploadMesh(buildCubeMesh(28));
+      this.vao.terrain = this._uploadMesh(buildTerrainMesh(132));
       this._buildTextures();
       this._bindEvents();
       this.ok = true;
@@ -4077,22 +4257,16 @@ void main() {
     }
 
     _clampTargets() {
-      const sphere = this.view === 'sphere';
-      const lim = sphere ? 1.45 : 1.2;
-      this.tPitch = Math.max(-lim, Math.min(lim, this.tPitch));
-      const mn = sphere ? 2.2 : 2.6;
-      const mx = sphere ? 7.5 : 9.5;
-      this.tDist = Math.max(mn, Math.min(mx, this.tDist));
+      const cfg = VIEWER_VIEWS[this.view] || VIEWER_VIEWS.sphere;
+      this.tPitch = Math.max(-cfg.lim, Math.min(cfg.lim, this.tPitch));
+      this.tDist = Math.max(cfg.minDist, Math.min(cfg.maxDist, this.tDist));
     }
 
     setView(view) {
-      if (view !== 'sphere' && view !== 'plane') return;
+      const cfg = VIEWER_VIEWS[view];
+      if (!cfg) return;
       this.view = view;
-      if (view === 'sphere') {
-        this.tYaw = 0.65; this.tPitch = 0.22; this.tDist = 3.75;
-      } else {
-        this.tYaw = -0.45; this.tPitch = 0.34; this.tDist = 4.7;
-      }
+      this.tYaw = cfg.yaw; this.tPitch = cfg.pitch; this.tDist = cfg.dist;
       this._clampTargets();
       if (!this.autoRotate) this.yaw = this.tYaw;
     }
@@ -4184,7 +4358,8 @@ void main() {
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.disable(gl.BLEND);
-      if (this.view === 'sphere') gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+      const viewCfg = VIEWER_VIEWS[this.view] || VIEWER_VIEWS.sphere;
+      if (viewCfg.cull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
 
       gl.uniformMatrix4fv(this.uniform.uProj, false, proj);
@@ -4195,7 +4370,7 @@ void main() {
       gl.uniform3f(this.uniform.uLightDir, light[0], light[1], light[2]);
       gl.uniform1f(this.uniform.uRoughBias, this.controls.rough);
       gl.uniform1f(this.uniform.uRelief, this.controls.relief);
-      gl.uniform1f(this.uniform.uDispScale, this.view === 'sphere' ? 0.05 : 0.065);
+      gl.uniform1f(this.uniform.uDispScale, viewCfg.disp);
 
       for (const key of TEX_KEYS) {
         const t = this.tex[key];
