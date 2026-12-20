@@ -122,10 +122,10 @@ endpoint is
 
 Notes:
 
-- Windows auto-update uses the NSIS `setup.exe` bundle. Linux releases ship a
-  `.deb`; the Tauri updater on Linux expects an AppImage, so Linux users
-  currently update manually with the `.deb` from the Releases page (the Help
-  check still reports whether a newer version exists).
+- Windows auto-update uses the signed NSIS `setup.exe` bundle. Linux releases
+  publish a signed `.deb` updater artifact as well (`latest.json` includes
+  `linux-x86_64-deb`); if the desktop portal/polkit cannot install the package
+  automatically, download and install the `.deb` from the Releases page.
 - 0.15.0 is the first release that contains the updater; 0.14.0 and earlier
   need a one-time manual install of 0.15.0 before automatic updates apply.
 
