@@ -1,4 +1,4 @@
-"""FastAPI application for PBR Studio."""
+"""FastAPI application for CrummyMaterials."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ async def lifespan(_: FastAPI):
     engine.unload()
 
 
-app = FastAPI(title="PBR Studio", version=__version__, lifespan=lifespan)
+app = FastAPI(title="CrummyMaterials", version=__version__, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.mount("/outputs", StaticFiles(directory=str(OUTPUT_DIR)), name="outputs")
 
@@ -111,7 +111,7 @@ def health() -> dict:
     jobs = store.list_public(limit=50)
     busy = any(job["status"] in ("queued", "running") for job in jobs)
     return {
-        "app": "PBR Studio",
+        "app": "CrummyMaterials",
         "version": __version__,
         "model": engine.status(),
         "model_repo": MODEL_REPO_ID,

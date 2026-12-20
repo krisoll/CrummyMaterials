@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $python = Join-Path $root ".venv\Scripts\python.exe"
-if ($env:PBR_MODEL_DIR) { $modelRoot = $env:PBR_MODEL_DIR } else { $modelRoot = Join-Path $root "models\StableMaterials" }
+if ($env:CRUMMY_MODEL_DIR) { $modelRoot = $env:CRUMMY_MODEL_DIR } else { $modelRoot = Join-Path $root "models\StableMaterials" }
 
 $modelFiles = @(
     "model_index.json",
@@ -29,9 +29,9 @@ function Test-Ready {
 
 if (-not (Test-Ready)) {
     if ($NoInstall) {
-        throw "PBR Studio is not installed yet. Run run.cmd or .\run.ps1 without -NoInstall."
+        throw "CrummyMaterials is not installed yet. Run run.cmd or .\run.ps1 without -NoInstall."
     }
-    Write-Host "PBR Studio is not installed yet. Running first-time setup..." -ForegroundColor Cyan
+    Write-Host "CrummyMaterials is not installed yet. Running first-time setup..." -ForegroundColor Cyan
     $ErrorActionPreference = "Continue"
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "install.ps1")
     if ($LASTEXITCODE -ne 0) {
@@ -39,13 +39,13 @@ if (-not (Test-Ready)) {
     }
     $ErrorActionPreference = "Stop"
     if (-not (Test-Ready)) {
-        throw "Setup finished but PBR Studio is still incomplete. Run install.cmd to see the details."
+        throw "Setup finished but CrummyMaterials is still incomplete. Run install.cmd to see the details."
     }
     Write-Host ""
 }
 
 Set-Location -LiteralPath $root
-Write-Host "Starting PBR Studio at http://127.0.0.1:8765 (Ctrl+C to stop)" -ForegroundColor Green
+Write-Host "Starting CrummyMaterials at http://127.0.0.1:8765 (Ctrl+C to stop)" -ForegroundColor Green
 # uvicorn logs to stderr. In Windows PowerShell 5.1, redirected stderr becomes
 # an error record and ErrorActionPreference=Stop would kill the server, so
 # relax it for the long-running command.

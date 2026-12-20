@@ -1,4 +1,4 @@
-"""Blender material builders for Local Studio PBR maps and cutout planes."""
+"""Blender material builders for CrummyMaterials PBR maps and cutout planes."""
 
 from __future__ import annotations
 
@@ -132,7 +132,7 @@ def update_palette_props(mat: bpy.types.Material | None, candidate: dict | None)
         return
     pal = (candidate or {}).get("palette") or {}
     try:
-        mat["local_studio_palette"] = palette_tag(pal)
+        mat["crummy_materials_palette"] = palette_tag(pal)
     except Exception:
         pass
 
@@ -141,8 +141,8 @@ def find_material(job_id: str, index: int) -> bpy.types.Material | None:
     for mat in bpy.data.materials:
         try:
             if (
-                mat.get("local_studio_job_id") == job_id
-                and int(mat.get("local_studio_candidate", -1)) == int(index)
+                mat.get("crummy_materials_job_id") == job_id
+                and int(mat.get("crummy_materials_candidate", -1)) == int(index)
             ):
                 return mat
         except Exception:
@@ -317,12 +317,12 @@ def build_candidate_material(
     # Custom properties for identification / refresh
     params = job.get("params") or {}
     try:
-        mat["local_studio_job_id"] = job_id
-        mat["local_studio_candidate"] = int(index)
-        mat["local_studio_seed"] = int(candidate.get("seed") or 0)
-        mat["local_studio_title"] = str(candidate.get("title") or "")
-        mat["local_studio_prompt"] = str(params.get("prompt") or "")
-        mat["local_studio_model"] = "StableMaterials"
+        mat["crummy_materials_job_id"] = job_id
+        mat["crummy_materials_candidate"] = int(index)
+        mat["crummy_materials_seed"] = int(candidate.get("seed") or 0)
+        mat["crummy_materials_title"] = str(candidate.get("title") or "")
+        mat["crummy_materials_prompt"] = str(params.get("prompt") or "")
+        mat["crummy_materials_model"] = "StableMaterials"
     except Exception:
         pass
     update_palette_props(mat, candidate)
@@ -332,10 +332,10 @@ def build_candidate_material(
         if bool(getattr(prefs, "mark_asset", True)):
             if mat.asset_data is None:
                 mat.asset_mark()
-            description = str(params.get("prompt") or "").strip() or "Local Studio PBR material"
+            description = str(params.get("prompt") or "").strip() or "CrummyMaterials PBR material"
             mat.asset_data.description = description[:256]
             existing_tags = {tag.name for tag in mat.asset_data.tags}
-            for tag_name in ("Local Studio", "PBR"):
+            for tag_name in ("CrummyMaterials", "PBR"):
                 if tag_name not in existing_tags:
                     try:
                         mat.asset_data.tags.new(tag_name)
@@ -410,7 +410,7 @@ def build_cutout_plane(image_name: str, cutout_path: str, stem: str) -> dict:
     existing = None
     for obj in bpy.data.objects:
         try:
-            if obj.get("local_studio_bg_cutout") == image_name and obj.type == "MESH":
+            if obj.get("crummy_materials_bg_cutout") == image_name and obj.type == "MESH":
                 existing = obj
                 break
         except Exception:
@@ -436,7 +436,7 @@ def build_cutout_plane(image_name: str, cutout_path: str, stem: str) -> dict:
     mat = None
     for candidate_mat in bpy.data.materials:
         try:
-            if candidate_mat.get("local_studio_bg_cutout") == image_name:
+            if candidate_mat.get("crummy_materials_bg_cutout") == image_name:
                 mat = candidate_mat
                 break
         except Exception:
@@ -475,7 +475,7 @@ def build_cutout_plane(image_name: str, cutout_path: str, stem: str) -> dict:
     except Exception:
         pass
     try:
-        mat["local_studio_bg_cutout"] = image_name
+        mat["crummy_materials_bg_cutout"] = image_name
     except Exception:
         pass
 
@@ -520,7 +520,7 @@ def build_cutout_plane(image_name: str, cutout_path: str, stem: str) -> dict:
     except Exception:
         pass
     try:
-        obj["local_studio_bg_cutout"] = image_name
+        obj["crummy_materials_bg_cutout"] = image_name
     except Exception:
         pass
     try:

@@ -42,7 +42,7 @@ def test_crop_editor_assets_and_wiring():
         "renderWarp",
         "isConvexQuad",
         "quadArea",
-        "LocalStudioPerspective",
+        "CrummyMaterialsPerspective",
     ):
         assert token in perspective, token
 
@@ -79,7 +79,7 @@ def test_perspective_math_and_warp_with_node(tmp_path: Path):
     script = r"""
 global.window = {};
 require('./' + process.argv[1]);
-const P = window.LocalStudioPerspective;
+const P = window.CrummyMaterialsPerspective;
 function near(a, b, eps = 1e-6) { return Math.abs(a - b) <= eps; }
 function fail(msg) { throw new Error(msg); }
 const quad = [[100, 80], [700, 60], [620, 480], [80, 540]];

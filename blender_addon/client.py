@@ -1,7 +1,7 @@
-"""Read-only HTTP client for the Local Studio Blender loader add-on.
+"""Read-only HTTP client for the CrummyMaterials Blender loader add-on.
 
 The add-on only lists and loads results that were generated and palette-edited
-in the Local Studio web UI. This module has no bpy dependency so it can be
+in the CrummyMaterials web UI. This module has no bpy dependency so it can be
 unit-tested with plain Python.
 """
 
@@ -15,11 +15,11 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_SERVER_URL = "http://127.0.0.1:8765"
-USER_AGENT = "LocalStudio-Blender-Loader"
+USER_AGENT = "CrummyMaterials-Blender-Loader"
 
 
-class LocalStudioError(RuntimeError):
-    """User-facing error from a Local Studio request."""
+class CrummyMaterialsError(RuntimeError):
+    """User-facing error from a CrummyMaterials request."""
 
     def __init__(self, message: str, status: int | None = None, detail: str | None = None) -> None:
         super().__init__(message)
@@ -47,8 +47,8 @@ def _extract_error_detail(raw: bytes) -> str:
     return ""
 
 
-class LocalStudioClient:
-    """Synchronous read-only client for the Local Studio FastAPI server."""
+class CrummyMaterialsClient:
+    """Synchronous read-only client for the CrummyMaterials FastAPI server."""
 
     def __init__(
         self,
@@ -87,27 +87,27 @@ class LocalStudioClient:
             raw = exc.read()
             detail = _extract_error_detail(raw)
             message = detail or f"Server returned HTTP {exc.code}."
-            raise LocalStudioError(
+            raise CrummyMaterialsError(
                 message,
                 status=exc.code,
                 detail=detail or raw.decode("utf-8", "replace")[:500],
             ) from exc
         except urllib.error.URLError as exc:
             reason = getattr(exc, "reason", exc)
-            raise LocalStudioError(
-                f"Cannot reach Local Studio at {self.base_url}: {reason}"
+            raise CrummyMaterialsError(
+                f"Cannot reach CrummyMaterials at {self.base_url}: {reason}"
             ) from exc
         except TimeoutError as exc:
-            raise LocalStudioError(f"Local Studio request timed out ({self.base_url}).") from exc
+            raise CrummyMaterialsError(f"CrummyMaterials request timed out ({self.base_url}).") from exc
         except OSError as exc:
-            raise LocalStudioError(f"Local Studio request failed: {exc}") from exc
+            raise CrummyMaterialsError(f"CrummyMaterials request failed: {exc}") from exc
 
     def _json(self, path: str, timeout: float | None = None):
         data = self._get(path, timeout=timeout)
         try:
             return json.loads(data.decode("utf-8"))
         except Exception as exc:  # noqa: BLE001
-            raise LocalStudioError("Local Studio returned an invalid JSON response.") from exc
+            raise CrummyMaterialsError("CrummyMaterials returned an invalid JSON response.") from exc
 
     # ------------------------------------------------------------- endpoints
 

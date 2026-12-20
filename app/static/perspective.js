@@ -1,4 +1,4 @@
-/* Local Studio perspective transform helpers (no dependencies). */
+/* CrummyMaterials perspective transform helpers (no dependencies). */
 (function () {
   'use strict';
 
@@ -177,7 +177,7 @@
     return true;
   }
 
-  window.LocalStudioPerspective = {
+  window.CrummyMaterialsPerspective = {
     homographyFromUnitSquare,
     project,
     quadArea,

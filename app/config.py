@@ -9,12 +9,12 @@ MODEL_REPO_ID = "gvecchio/StableMaterials"
 # Pinned snapshot revision (Hugging Face main as of 2026-12).
 MODEL_REVISION = "4d452731535bd5c74261d6645623a573326f6f36"
 MODEL_DIR = Path(
-    os.environ.get("PBR_MODEL_DIR", str(BASE_DIR / "models" / "StableMaterials"))
+    os.environ.get("CRUMMY_MODEL_DIR", str(BASE_DIR / "models" / "StableMaterials"))
 ).resolve()
 
 # Background remover model: BRIA RMBG-2.0 (gated/non-commercial; not bundled).
 BG_MODEL_DIR = Path(
-    os.environ.get("PBR_BG_MODEL_DIR", str(BASE_DIR / "models" / "bg-removal" / "RMBG-2.0"))
+    os.environ.get("CRUMMY_BG_MODEL_DIR", str(BASE_DIR / "models" / "bg-removal" / "RMBG-2.0"))
 ).resolve()
 RMBG_REPO_ID = "briaai/RMBG-2.0"
 RMBG_REVISION = "6a88d6a65119856a743be87ec1e6bee6f08e1f93"
@@ -25,9 +25,9 @@ RMBG_LICENSE_URL = "https://huggingface.co/briaai/RMBG-2.0"
 MAX_BG_UPLOAD_BYTES = 25 * 1024 * 1024
 BG_MAX_SIDE = 8192
 
-OUTPUT_DIR = Path(os.environ.get("PBR_OUTPUT_DIR", str(BASE_DIR / "outputs"))).resolve()
+OUTPUT_DIR = Path(os.environ.get("CRUMMY_OUTPUT_DIR", str(BASE_DIR / "outputs"))).resolve()
 BG_OUTPUT_DIR = Path(
-    os.environ.get("PBR_BG_OUTPUT_DIR", str(BASE_DIR / "bg_outputs"))
+    os.environ.get("CRUMMY_BG_OUTPUT_DIR", str(BASE_DIR / "bg_outputs"))
 ).resolve()
 STATIC_DIR = BASE_DIR / "app" / "static"
 

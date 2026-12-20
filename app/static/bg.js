@@ -1,4 +1,4 @@
-/* Local Studio — Background Remover tab (vanilla JS, no build step). */
+/* CrummyMaterials — Background Remover tab (vanilla JS, no build step). */
 (() => {
   'use strict';
 
@@ -1369,8 +1369,8 @@
     ui['model-pill'].hidden = isBg;
     ui['bg-model-pill'].hidden = !isBg;
     document.title = isBg
-      ? 'Background Remover — Local Studio'
-      : 'Local Studio — PBR Studio';
+      ? 'Background Remover — CrummyMaterials'
+      : 'CrummyMaterials — Texture Generator';
     if (!fromHash) {
       const hash = isBg ? '#background-remover' : '';
       try {

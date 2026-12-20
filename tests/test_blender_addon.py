@@ -31,9 +31,9 @@ _spec.loader.exec_module(ls_client)
 
 
 def test_addon_package_manifest_and_zip():
-    assert manifest_version(ADDON_DIR) == __version__ == "0.11.0"
+    assert manifest_version(ADDON_DIR) == __version__ == "0.12.0"
     manifest_text = (ADDON_DIR / "blender_manifest.toml").read_text(encoding="utf-8")
-    assert 'id = "local_studio_blender"' in manifest_text
+    assert 'id = "crummy_materials_blender"' in manifest_text
     assert 'blender_version_min = "5.2.0"' in manifest_text
     assert "SPDX:GPL-3.0-or-later" in manifest_text
     assert "network" in manifest_text
@@ -62,9 +62,9 @@ def test_addon_package_manifest_and_zip():
     # The streamlined loader should not keep generation / palette editing UI.
     ui_text = (ADDON_DIR / "ui.py").read_text(encoding="utf-8")
     ops_text = (ADDON_DIR / "operators.py").read_text(encoding="utf-8")
-    for retired in ("localstudio.generate", "localstudio.palette_apply", "localstudio.bg_remove", "choose_palette"):
+    for retired in ("crummy.generate", "crummy.palette_apply", "crummy.bg_remove", "choose_palette"):
         assert retired not in ui_text + ops_text
-    for kept in ("localstudio.refresh", "localstudio.load_candidate", "localstudio.load_bg_result"):
+    for kept in ("crummy.refresh", "crummy.load_candidate", "crummy.load_bg_result"):
         assert kept in ops_text
 
     data = addon_zip_bytes(ADDON_DIR)
@@ -74,11 +74,11 @@ def test_addon_package_manifest_and_zip():
         assert "__init__.py" in zf.namelist()
         assert zf.read("blender_manifest.toml").decode("utf-8") == manifest_text
         assert zf.testzip() is None
-    assert addon_filename("0.11.0") == "local_studio_blender-0.11.0.zip"
+    assert addon_filename("0.12.0") == "crummy_materials_blender-0.12.0.zip"
 
 
 def test_client_helpers_paths():
-    cl = ls_client.LocalStudioClient("127.0.0.1:8765/", timeout=5, long_timeout=60)
+    cl = ls_client.CrummyMaterialsClient("127.0.0.1:8765/", timeout=5, long_timeout=60)
     assert cl.base_url == "http://127.0.0.1:8765"
     assert cl.absolute_url("/api/health") == "http://127.0.0.1:8765/api/health"
     assert cl.absolute_url("outputs/x.png") == "http://127.0.0.1:8765/outputs/x.png"
@@ -143,7 +143,7 @@ def stub_server():
 
 def test_client_requests_against_http_stub(stub_server, tmp_path: Path):
     base_url, state = stub_server
-    cl = ls_client.LocalStudioClient(base_url, timeout=5, long_timeout=30)
+    cl = ls_client.CrummyMaterialsClient(base_url, timeout=5, long_timeout=30)
 
     health = cl.health()
     assert health["ok"] is True and state["requests"][-1]["path"] == "/api/health"
@@ -161,11 +161,11 @@ def test_client_requests_against_http_stub(stub_server, tmp_path: Path):
     assert meta["ok"] is True
     assert state["requests"][-1]["path"] == "/api/bg/results/20261216-123456-dead"
 
-    with pytest.raises(ls_client.LocalStudioError) as exc:
+    with pytest.raises(ls_client.CrummyMaterialsError) as exc:
         cl._json("/api/fail")
     assert exc.value.status == 404 and "Result not found." in str(exc.value)
 
-    with pytest.raises(ls_client.LocalStudioError) as exc:
+    with pytest.raises(ls_client.CrummyMaterialsError) as exc:
         cl._json("/api/break")
     assert "invalid JSON" in str(exc.value)
 
@@ -185,10 +185,10 @@ def test_client_requests_against_http_stub(stub_server, tmp_path: Path):
 
 
 def test_client_unreachable_server_raises_clean_error():
-    cl = ls_client.LocalStudioClient("http://127.0.0.1:1", timeout=2, long_timeout=2)
-    with pytest.raises(ls_client.LocalStudioError) as exc:
+    cl = ls_client.CrummyMaterialsClient("http://127.0.0.1:1", timeout=2, long_timeout=2)
+    with pytest.raises(ls_client.CrummyMaterialsError) as exc:
         cl.health()
-    assert "Cannot reach Local Studio" in str(exc.value) or "request failed" in str(exc.value).lower()
+    assert "Cannot reach CrummyMaterials" in str(exc.value) or "request failed" in str(exc.value).lower()
 
 
 def test_flatten_reference_composites_transparency_on_white():

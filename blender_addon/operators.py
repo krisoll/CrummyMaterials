@@ -1,4 +1,4 @@
-"""Blender operators for the streamlined Local Studio loader add-on."""
+"""Blender operators for the streamlined CrummyMaterials loader add-on."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import bpy
 
 from . import materials, state, worker
-from .client import LocalStudioClient, LocalStudioError
+from .client import CrummyMaterialsClient, CrummyMaterialsError
 from .state import runtime, short_error
 
 
@@ -33,7 +33,7 @@ def _prefs(context=None):
     return None
 
 
-def _make_client(context=None) -> LocalStudioClient:
+def _make_client(context=None) -> CrummyMaterialsClient:
     prefs = _prefs(context)
     if prefs is not None:
         try:
@@ -42,7 +42,7 @@ def _make_client(context=None) -> LocalStudioClient:
                 runtime.server_url = raw
         except Exception:
             pass
-    return LocalStudioClient(runtime.server_url)
+    return CrummyMaterialsClient(runtime.server_url)
 
 
 def _cache_root(context=None) -> Path:
@@ -149,8 +149,8 @@ def auto_refresh() -> None:
         traceback.print_exc()
 
 
-class LOCALSTUDIO_OT_refresh(bpy.types.Operator):
-    bl_idname = "localstudio.refresh"
+class CRUMMY_OT_refresh(bpy.types.Operator):
+    bl_idname = "crummy.refresh"
     bl_label = "Refresh Recent Jobs"
     bl_description = "Refresh the server status, recent texture jobs and recent cutouts"
 
@@ -162,8 +162,8 @@ class LOCALSTUDIO_OT_refresh(bpy.types.Operator):
 # ------------------------------------------------------------ load PBR material
 
 
-class LOCALSTUDIO_OT_load_candidate(bpy.types.Operator):
-    bl_idname = "localstudio.load_candidate"
+class CRUMMY_OT_load_candidate(bpy.types.Operator):
+    bl_idname = "crummy.load_candidate"
     bl_label = "Load Material"
     bl_description = "Load this candidate's saved maps (including palette edits) as a Principled material"
     job_id: bpy.props.StringProperty(default="")
@@ -193,10 +193,10 @@ class LOCALSTUDIO_OT_load_candidate(bpy.types.Operator):
         def task():
             fresh = cl.get_job(job_id)
             if fresh.get("status") != "complete":
-                raise LocalStudioError("That job is not complete yet.")
+                raise CrummyMaterialsError("That job is not complete yet.")
             cand = _candidate_from_job(fresh, index)
             if cand is None:
-                raise LocalStudioError("Candidate not found.")
+                raise CrummyMaterialsError("Candidate not found.")
             maps = cand.get("maps") or {}
             folder = Path(cache) / "pbr" / job_id / str(cand.get("folder") or f"candidate-{index}")
             file_specs = (
@@ -212,7 +212,7 @@ class LOCALSTUDIO_OT_load_candidate(bpy.types.Operator):
             for key, filename in file_specs:
                 url = maps.get(key)
                 if not url:
-                    raise LocalStudioError(f"Candidate map '{key}' is missing.")
+                    raise CrummyMaterialsError(f"Candidate map '{key}' is missing.")
                 files[key] = str(cl.download_to(url, folder / filename))
             return fresh, cand, files
 
@@ -260,8 +260,8 @@ class LOCALSTUDIO_OT_load_candidate(bpy.types.Operator):
 # --------------------------------------------------------- load cutout result
 
 
-class LOCALSTUDIO_OT_load_bg_result(bpy.types.Operator):
-    bl_idname = "localstudio.load_bg_result"
+class CRUMMY_OT_load_bg_result(bpy.types.Operator):
+    bl_idname = "crummy.load_bg_result"
     bl_label = "Load Cutout"
     bl_description = "Load this cutout (with applied palette) as a transparent image plane"
     result_id: bpy.props.StringProperty(default="")
@@ -324,9 +324,9 @@ class LOCALSTUDIO_OT_load_bg_result(bpy.types.Operator):
 # ------------------------------------------------------------------- registry
 
 CLASSES = (
-    LOCALSTUDIO_OT_refresh,
-    LOCALSTUDIO_OT_load_candidate,
-    LOCALSTUDIO_OT_load_bg_result,
+    CRUMMY_OT_refresh,
+    CRUMMY_OT_load_candidate,
+    CRUMMY_OT_load_bg_result,
 )
 
 

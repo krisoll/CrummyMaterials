@@ -1,19 +1,19 @@
-# Local Studio
+# CrummyMaterials
 
 A local creative workbench with two independent tools that share only the
 local FastAPI server and GPU, plus a Blender 5.2 add-on that talks to them:
 
-1. **PBR Studio** — a small-texture PBR material generator built on
+1. **Texture Generator** — a small-texture PBR material generator built on
    [StableMaterials](https://huggingface.co/gvecchio/StableMaterials).
 2. **Background Remover** — local image cutouts with
    [BRIA RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0).
-3. **Local Studio for Blender 5.2** — a lightweight loader extension that
+3. **CrummyMaterials for Blender 5.2** — a lightweight loader extension that
    imports recent Texture Generator materials and Background Remover cutouts
    (with palette edits already applied) into Blender.
 
 Switch tools with the tabs in the top-left of the header.
 
-## PBR Studio
+## Texture Generator
 
 Enter a material description (or a reference image), pick an output size from
 64 to 2048 px, and get a seamless PBR material set:
@@ -56,8 +56,8 @@ PowerShell window in this folder). On first run it automatically:
 3. downloads the pinned StableMaterials snapshot (about 8.3 GB) into
    `models\StableMaterials`,
 4. downloads the pinned RMBG-2.0 background-removal weights (about 844 MB)
-   into `models\bg-removal\RMBG-2.0` (if this optional download fails, PBR
-   Studio still installs; use **Download model** in the Background Remover tab
+   into `models\bg-removal\RMBG-2.0` (if this optional download fails, CrummyMaterials
+   still installs; use **Download model** in the Background Remover tab
    later),
 5. starts the local server and prints `http://127.0.0.1:8765`.
 
@@ -114,7 +114,7 @@ weights are present and runs setup first if anything is missing.
 .venv\Scripts\python.exe scripts\build_dist.py
 ```
 
-This writes `dist\pbr-studio-<version>.zip` (roughly 165 KB) containing only
+This writes `dist\crummy-materials-<version>.zip` (roughly 165 KB) containing only
 the whitelisted app, scripts, tests and docs; the virtual environment, model
 weights, outputs and caches are excluded by design.
 
@@ -146,10 +146,10 @@ Jobs run on a single background GPU worker, so the browser can be closed or
 reloaded without losing a running job. Completed jobs are reloaded from
 `outputs\` on restart.
 
-`PBR_MODEL_DIR`, `PBR_OUTPUT_DIR`, `PBR_BG_MODEL_DIR` and `PBR_BG_OUTPUT_DIR`
+`CRUMMY_MODEL_DIR`, `CRUMMY_OUTPUT_DIR`, `CRUMMY_BG_MODEL_DIR` and `CRUMMY_BG_OUTPUT_DIR`
 can override the StableMaterials / RMBG-2.0 model folders and the PBR /
 Background Remover output folders. `HF_TOKEN` is used for gated model
-downloads; `PBR_RMBG_SOURCE` (`auto`, `official`, or `mirror`) selects the
+downloads; `CRUMMY_RMBG_SOURCE` (`auto`, `official`, or `mirror`) selects the
 RMBG-2.0 download source.
 
 ## Using the workbench
@@ -213,13 +213,13 @@ RMBG-2.0 download source.
 
 The **Background Remover** tab is a separate tool with its own upload,
 settings, history (`bg_outputs\`), model weights (`models\bg-removal\RMBG-2.0`)
-and endpoints. It does not read or modify PBR Studio jobs.
+and endpoints. It does not read or modify Texture Generator jobs.
 
 1. Open the **Background Remover** tab. If the RMBG-2.0 weights are not
    downloaded yet, click **Download model (844 MB)** in the model panel. The
    status pill and progress bar track the one-time download and the first load
-   into VRAM. The model is loaded lazily on this tab; PBR Studio's models are
-   not affected.
+   into VRAM. The model is loaded lazily on this tab; the Texture Generator
+   model is not affected.
 2. Upload an image by dropping it on the Image box, clicking to browse, or
    pasting with `Ctrl+V` (PNG, JPG, or WebP, up to 25 MB, max 8192 px per
    side). Images with existing transparency are flattened onto white before
@@ -275,7 +275,7 @@ The model is downloaded on first use from a pinned revision of
 `briaai/RMBG-2.0` (the official repo is gated; set `HF_TOKEN` after accepting
 its license) or, if no token is available, from a pinned mirror of the same
 files (`camenduru/RMBG-2.0`). Override the source order with
-`PBR_RMBG_SOURCE=official` or `PBR_RMBG_SOURCE=mirror`.
+`CRUMMY_RMBG_SOURCE=official` or `CRUMMY_RMBG_SOURCE=mirror`.
 
 On the tested RTX 3080 Ti the model loads in roughly 30 s from the NAS share
 and removes a background in about 0.2 s for a 532 × 432 image and about 2.3 s
@@ -292,7 +292,7 @@ glass or genuinely transparent objects, low-contrast subject/background
 pairs, and very fine motion-blurred hair. Edge refinement helps clean halos;
 there is no manual brush or click-to-select refinement in this version.
 
-## Local Studio for Blender 5.2
+## CrummyMaterials for Blender 5.2
 
 `blender_addon/` is a lightweight Blender **5.2+** extension (GPL-3.0-or-later)
 with no extra pip dependencies. It is a **recent-results loader**: generate
@@ -304,18 +304,18 @@ on the same computer; no model weights or PyTorch are needed inside Blender.
 
 ### Install and open
 
-1. Start Local Studio (`run.cmd`) so the server is running.
+1. Start CrummyMaterials (`run.cmd`) so the server is running.
 2. In the web UI click **Blender add-on** in the header — or use
-   `dist\local_studio_blender-<version>.zip` from this folder. That downloads
+   `dist\crummy_materials_blender-<version>.zip` from this folder. That downloads
    the extension package (same as `/api/blender/addon.zip`).
 3. In Blender 5.2 open **Edit → Preferences → Get Extensions** (or
    **Add-ons**), open the top-right menu and choose **Install from Disk**,
-   select the ZIP and enable **Local Studio** if it is not already enabled.
-4. In the 3D Viewport press `N` and open the **Local Studio** tab.
+   select the ZIP and enable **CrummyMaterials** if it is not already enabled.
+4. In the 3D Viewport press `N` and open the **CrummyMaterials** tab.
 
-Add-on preferences (Edit → Preferences → Add-ons → Local Studio) set the
+Add-on preferences (Edit → Preferences → Add-ons → CrummyMaterials) set the
 **Server URL**, **Cache folder** (default:
-`%LOCALAPPDATA%\LocalStudio\blender_cache`), material-loading defaults
+`%LOCALAPPDATA%\CrummyMaterials\blender_cache`), material-loading defaults
 (assign to selected object, mark as asset, pack supporting maps) and
 material-graph defaults (AO multiply, normal strength, height usage, bump
 strength/distance, displacement scale). Loaded maps and cutouts are cached in
@@ -323,10 +323,10 @@ that folder.
 
 ### Inside Blender
 
-The add-on adds one **Local Studio** tab in the 3D Viewport `N`-panel:
+The add-on adds one **CrummyMaterials** tab in the 3D Viewport `N`-panel:
 
 - **Server** — edit the server URL, click **Refresh Recent Jobs**, and see
-  `Connected - Local Studio <version>` or the connection error. The two lists
+  `Connected - CrummyMaterials <version>` or the connection error. The two lists
   below show the newest 6 entries from the server; Refresh reloads them.
 - **Background Remover** — lists recent cutouts from `/api/bg/results` with
   filename, dimensions and `Nc palette` when a palette was applied. **Load**
@@ -373,7 +373,7 @@ generation, palette editing or Background Remover controls.
 ### Build the add-on package
 
 ```powershell
-.venv\Scripts\python.exe scripts\build_blender_addon.py   # dist\local_studio_blender-<version>.zip
+.venv\Scripts\python.exe scripts\build_blender_addon.py   # dist\crummy_materials_blender-<version>.zip
 .venv\Scripts\python.exe scripts\build_dist.py           # main ZIP, includes blender_addon/
 ```
 
@@ -521,7 +521,7 @@ overwrite the stored original or raw mask. Palette previews use the same inputs
 in memory and write nothing until **Apply to cutout** updates `meta.json`,
 `palette.png` and `thumb.png`.
 
-### PBR Studio outputs
+### Texture Generator outputs
 
 Each PBR job creates `outputs\<job-id>\` containing:
 
@@ -541,7 +541,7 @@ manifest.json              job metadata for the UI/history
   T_Material_ORM.png             R=AO, G=Roughness, B=Metallic
   palette.png                    normalized N × 1 palette strip (only when a palette is applied)
   material.json                  per-candidate metadata + seam stats + palette info
-pbr-studio-<slug>-<job-id>.zip   everything above + MODEL_NOTICE.txt
+crummy-materials-<slug>-<job-id>.zip   everything above + MODEL_NOTICE.txt
 ```
 
 Texture files are square at the selected output size. StableMaterials emits
@@ -589,7 +589,7 @@ model's `tileable=True` output scored ~0.7–1.25 across maps.
 - `GET /api/health` — model/GPU status, defaults (including `size`), supported
   `sizes`, busy flag, and `blender_addon` info (`version`, `url`, `filename`)
 - `GET /api/blender/addon.zip` — downloads the Blender 5.2 extension ZIP
-  (`local_studio_blender-<version>.zip`) built from `blender_addon/`
+  (`crummy_materials_blender-<version>.zip`) built from `blender_addon/`
 - `GET /api/jobs` — recent jobs (newest first)
 - `POST /api/jobs` — multipart form: `prompt`, `negative_prompt`, `mode`
   (`lcm` or `standard`), `seed` (0–4294967295), `candidates` (1–8), `steps`
@@ -676,7 +676,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\local_studio_blender-0.11.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.12.0.zip
 ```
 
 ## Notes and limitations
@@ -717,7 +717,7 @@ be validated with Blender itself:
   reconstruct hidden detail. Palette reduction remaps only the opaque RGB
   colors of the cutout (alpha/transparency and edge refinement are preserved)
   and uses the same CIELAB nearest-two-colors + tileable ordered dithering
-  engine as PBR Studio; live previews reload the stored original/mask, so very
+  engine as the Texture Generator; live previews reload the stored original/mask, so very
   large images take longer per preview update.
 - **Reference crop (free transform)** — works on a copy of the source capped to
   2048 px on its long side, so editing stays responsive and exports of
@@ -730,7 +730,7 @@ be validated with Blender itself:
   only (Adjust crop reopens them); the rectified PNG is what is uploaded.
 - **Blender add-on** — targets Blender **5.2+** (extension manifest
   `blender_version_min = "5.2.0"`, GPL-3.0-or-later) and talks HTTP to a
-  local-only server, so Blender must run on the same computer as Local Studio.
+  local-only server, so Blender must run on the same computer as CrummyMaterials.
   It is an extension package; do not install the `blender_addon/` folder as a
   legacy add-on. It only lists and loads the newest 6 recent Background
   Remover results and newest 6 completed Texture Generator jobs; generation,

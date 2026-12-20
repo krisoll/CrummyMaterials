@@ -1,15 +1,15 @@
 schema_version = "1.0.0"
 
-id = "local_studio_blender"
-version = "0.11.0"
-name = "Local Studio"
+id = "crummy_materials_blender"
+version = "0.12.0"
+name = "CrummyMaterials"
 tagline = "Generate PBR materials and remove backgrounds locally"
-maintainer = "Local Studio"
+maintainer = "CrummyMaterials"
 type = "add-on"
 blender_version_min = "5.2.0"
 license = ["SPDX:GPL-3.0-or-later"]
-copyright = ["2026 Local Studio"]
+copyright = ["2026 CrummyMaterials"]
 tags = ["Material", "Texture"]
 
 [permissions]
-network = "Connect to the local Local Studio server"
+network = "Connect to the local CrummyMaterials server"

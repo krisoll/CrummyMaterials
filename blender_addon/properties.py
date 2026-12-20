@@ -1,4 +1,4 @@
-"""Add-on preferences for the Local Studio Blender loader."""
+"""Add-on preferences for the CrummyMaterials Blender loader."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ HEIGHT_MODE_ITEMS = (
 )
 
 
-class LOCALSTUDIO_AP_preferences(bpy.types.AddonPreferences):
+class CRUMMY_AP_preferences(bpy.types.AddonPreferences):
     bl_idname = __package__
 
     server_url: bpy.props.StringProperty(
         name="Server URL",
-        description="Address of the local Local Studio server",
+        description="Address of the local CrummyMaterials server",
         default=DEFAULT_SERVER_URL,
     )
     cache_dir: bpy.props.StringProperty(
@@ -85,7 +85,7 @@ class LOCALSTUDIO_AP_preferences(bpy.types.AddonPreferences):
             col.prop(self, "displacement_scale")
 
 
-CLASSES = (LOCALSTUDIO_AP_preferences,)
+CLASSES = (CRUMMY_AP_preferences,)
 
 
 def register():

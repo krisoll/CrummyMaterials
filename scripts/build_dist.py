@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PREFIX = "pbr-studio"
+PREFIX = "crummy-materials"
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".venv", "models", "outputs", "bg_outputs", "dist", ".git"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".tmp"}
 

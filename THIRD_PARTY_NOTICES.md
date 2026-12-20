@@ -1,6 +1,6 @@
 # Third-party notices
 
-## StableMaterials (PBR Studio tab)
+## StableMaterials (Texture Generator tab)
 
 This project uses the **StableMaterials** model and its custom diffusion
 pipeline.
@@ -46,10 +46,10 @@ without an appropriate license.
 
 The `blender_addon/` extension code is licensed under **GPL-3.0-or-later** for
 compatibility with Blender's Python API. It runs only inside Blender and
-connects to the local Local Studio server over HTTP; it contains no bundled
+connects to the local CrummyMaterials server over HTTP; it contains no bundled
 third-party code and no model weights. Its own Python modules use only
 Blender's bundled Python standard library and `bpy`. See the
-README section "Local Studio for Blender 5.2" for details.
+README section "CrummyMaterials for Blender 5.2" for details.
 
 ## Python packages
 

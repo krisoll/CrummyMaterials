@@ -1,4 +1,4 @@
-"""Transient runtime state and cache paths for the Local Studio loader add-on."""
+"""Transient runtime state and cache paths for the CrummyMaterials loader add-on."""
 
 from __future__ import annotations
 
@@ -47,9 +47,9 @@ def reset_runtime() -> None:
 def default_cache_dir() -> Path:
     if sys.platform.startswith("win"):
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "LocalStudio" / "blender_cache"
+        return Path(base) / "CrummyMaterials" / "blender_cache"
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "localstudio" / "blender_cache"
+    return Path(base) / "crummy" / "blender_cache"
 
 
 def cache_root(prefs) -> Path:

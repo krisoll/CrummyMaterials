@@ -28,7 +28,7 @@ def _ensure_workers() -> None:
     _workers = []
     for i in range(2):
         thread = threading.Thread(
-            target=_loop, name=f"localstudio-worker-{i}", daemon=True
+            target=_loop, name=f"crummy-worker-{i}", daemon=True
         )
         thread.start()
         _workers.append(thread)
@@ -80,7 +80,7 @@ def drain() -> float | None:
                 if on_error is not None:
                     on_error(error)
                 else:
-                    print(f"[Local Studio] background task failed: {error}")
+                    print(f"[CrummyMaterials] background task failed: {error}")
             elif on_success is not None:
                 on_success(result)
         except Exception:  # noqa: BLE001 - never break the timer loop

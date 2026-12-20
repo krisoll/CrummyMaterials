@@ -9,7 +9,7 @@ Set-Location -LiteralPath $root
 
 $python = Join-Path $root ".venv\Scripts\python.exe"
 $venvDir = Join-Path $root ".venv"
-if ($env:PBR_MODEL_DIR) { $modelRoot = $env:PBR_MODEL_DIR } else { $modelRoot = Join-Path $root "models\StableMaterials" }
+if ($env:CRUMMY_MODEL_DIR) { $modelRoot = $env:CRUMMY_MODEL_DIR } else { $modelRoot = Join-Path $root "models\StableMaterials" }
 
 $modelFiles = @(
     "model_index.json",
@@ -36,7 +36,7 @@ function Fail([string]$Message) {
     exit 1
 }
 
-Write-Host "PBR Studio setup ($root)" -ForegroundColor Cyan
+Write-Host "CrummyMaterials setup ($root)" -ForegroundColor Cyan
 
 # 1. Virtual environment ------------------------------------------------------
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
@@ -132,7 +132,7 @@ if (-not (Test-ModelReady)) {
 }
 
 # 4. Background Remover model (RMBG-2.0, non-commercial license) --------------
-if ($env:PBR_BG_MODEL_DIR) { $bgModelDir = $env:PBR_BG_MODEL_DIR } else { $bgModelDir = Join-Path $root "models\bg-removal\RMBG-2.0" }
+if ($env:CRUMMY_BG_MODEL_DIR) { $bgModelDir = $env:CRUMMY_BG_MODEL_DIR } else { $bgModelDir = Join-Path $root "models\bg-removal\RMBG-2.0" }
 $bgModelFiles = @(
     "config.json",
     "BiRefNet_config.py",
@@ -154,7 +154,7 @@ if (-not $bgReady) {
         Write-Host "    Official repo is gated; set HF_TOKEN to use it, otherwise a pinned mirror is used."
         & $python (Join-Path $root "scripts\download_bg_model.py")
         if ($LASTEXITCODE -ne 0) {
-            Write-Host "Background Remover model download failed (optional). PBR Studio is installed; use the Download model button in the Background Remover tab later." -ForegroundColor Yellow
+            Write-Host "Background Remover model download failed (optional). CrummyMaterials is installed; use the Download model button in the Background Remover tab later." -ForegroundColor Yellow
         }
     }
 } else {
@@ -163,9 +163,9 @@ if (-not $bgReady) {
 
 Write-Host ""
 if ($SkipModel -and -not (Test-ModelReady)) {
-    Write-Host "PBR Studio environment is ready; the model will download on first run." -ForegroundColor Green
+    Write-Host "CrummyMaterials environment is ready; the model will download on first run." -ForegroundColor Green
 } else {
-    Write-Host "PBR Studio is installed." -ForegroundColor Green
+    Write-Host "CrummyMaterials is installed." -ForegroundColor Green
 }
 Write-Host "Start it with run.cmd (double-click) or .\run.ps1"
 exit 0

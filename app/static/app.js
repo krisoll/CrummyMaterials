@@ -1,4 +1,4 @@
-/* PBR Studio frontend — vanilla JS, no build step. */
+/* CrummyMaterials frontend — vanilla JS, no build step. */
 (() => {
   'use strict';
 
@@ -1612,7 +1612,7 @@
   }
 
   function validFreeQuad(corners, width, height, minArea) {
-    const P = window.LocalStudioPerspective;
+    const P = window.CrummyMaterialsPerspective;
     if (!P || !Array.isArray(corners) || corners.length !== 4) return false;
     for (const p of corners) {
       if (!Array.isArray(p) || p.length !== 2) return false;
@@ -1813,7 +1813,7 @@
     ui['crop-tile-toggle'].classList.toggle('active', !!c.tilePreview);
     ui['crop-tile-toggle'].setAttribute('aria-pressed', c.tilePreview ? 'true' : 'false');
     if (free) {
-      const P = window.LocalStudioPerspective;
+      const P = window.CrummyMaterialsPerspective;
       const avg = P ? Math.sqrt(P.quadArea(c.corners)) : 0;
       ui['crop-source-info'].textContent = `Source ${c.width} × ${c.height} px · quad ~${avg.toFixed(0)} px`;
       ui['crop-output-info'].textContent = `Transformed reference · ${out} × ${out} PNG`;
@@ -1845,7 +1845,7 @@
       canvas.height = size;
     }
     const ctx = canvas.getContext('2d');
-    const P = window.LocalStudioPerspective;
+    const P = window.CrummyMaterialsPerspective;
     if (!ctx || !P) return;
     if (!c.previewScratch) {
       c.previewScratch = document.createElement('canvas');
@@ -1884,7 +1884,7 @@
   }
 
   function drawFreeCrop(c, ctx, L) {
-    const P = window.LocalStudioPerspective;
+    const P = window.CrummyMaterialsPerspective;
     const corners = c.corners;
     const pts = corners.map(([x, y]) => [L.ox + x * L.scale, L.oy + y * L.scale]);
 
@@ -2107,7 +2107,7 @@
   }
 
   function scaleFreeQuad(c, factor) {
-    const P = window.LocalStudioPerspective;
+    const P = window.CrummyMaterialsPerspective;
     if (!P) return false;
     let f = Number(factor);
     if (!Number.isFinite(f) || f <= 0) return false;
@@ -2643,7 +2643,7 @@
         reject(new Error('Canvas not available.'));
         return;
       }
-      const P = window.LocalStudioPerspective;
+      const P = window.CrummyMaterialsPerspective;
       if (!P) {
         reject(new Error('Perspective transform is not available.'));
         return;

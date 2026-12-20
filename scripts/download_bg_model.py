@@ -3,7 +3,7 @@
 RMBG-2.0 is gated on Hugging Face and licensed for non-commercial use
 (CC BY-NC 4.0). This script tries the official pinned revision first (set
 HF_TOKEN after accepting the license on Hugging Face) and then a pinned
-community mirror of the same files unless PBR_RMBG_SOURCE=official|mirror.
+community mirror of the same files unless CRUMMY_RMBG_SOURCE=official|mirror.
 """
 
 from __future__ import annotations

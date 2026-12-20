@@ -1,4 +1,4 @@
-"""Streamlined N-panel UI for the Local Studio Blender loader add-on."""
+"""Streamlined N-panel UI for the CrummyMaterials Blender loader add-on."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ import bpy
 from . import operators, state
 from .state import runtime, short_error
 
-CATEGORY = "Local Studio"
+CATEGORY = "CrummyMaterials"
 RECENT_LIMIT = 6
 CANDIDATES_PER_ROW = 3
 
 
-class LOCALSTUDIO_PT_main(bpy.types.Panel):
-    bl_idname = "LOCALSTUDIO_PT_main"
-    bl_label = "Local Studio"
+class CRUMMY_PT_main(bpy.types.Panel):
+    bl_idname = "CRUMMY_PT_main"
+    bl_label = "CrummyMaterials"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = CATEGORY
@@ -33,7 +33,7 @@ class LOCALSTUDIO_PT_main(bpy.types.Panel):
         conn_state = conn.get("state")
         if conn_state == "ok":
             health = conn.get("health") or {}
-            col.label(text=f"Connected - Local Studio {health.get('version', '?')}", icon="CHECKMARK")
+            col.label(text=f"Connected - CrummyMaterials {health.get('version', '?')}", icon="CHECKMARK")
         elif conn_state == "checking":
             col.label(text="Refreshing...", icon="TIME")
         elif conn_state == "error":
@@ -43,7 +43,7 @@ class LOCALSTUDIO_PT_main(bpy.types.Panel):
             col.label(text="Not checked yet", icon="INFO")
         row = col.row(align=True)
         row.scale_y = 1.1
-        row.operator("localstudio.refresh", text="Refresh Recent Jobs", icon="FILE_REFRESH")
+        row.operator("crummy.refresh", text="Refresh Recent Jobs", icon="FILE_REFRESH")
 
         # ---- Background Remover recent results
         layout.separator()
@@ -70,7 +70,7 @@ class LOCALSTUDIO_PT_main(bpy.types.Panel):
                 row.label(text=short_error(text, 38), icon="FILE")
                 loaded = runtime.loaded_bg_id == result_id
                 op = row.operator(
-                    "localstudio.load_bg_result",
+                    "crummy.load_bg_result",
                     text="Reload" if loaded else "Load",
                 )
                 op.result_id = result_id
@@ -134,7 +134,7 @@ class LOCALSTUDIO_PT_main(bpy.types.Panel):
                     kwargs = {"text": label}
                     if loaded:
                         kwargs["icon"] = "CHECKMARK"
-                    op = row.operator("localstudio.load_candidate", **kwargs)
+                    op = row.operator("crummy.load_candidate", **kwargs)
                     op.job_id = job_id
                     op.index = i
             if len(jobs) > RECENT_LIMIT:
@@ -153,7 +153,7 @@ class LOCALSTUDIO_PT_main(bpy.types.Panel):
         layout.label(text="Edit palettes in the web UI; Load uses saved results.", icon="INFO")
 
 
-CLASSES = (LOCALSTUDIO_PT_main,)
+CLASSES = (CRUMMY_PT_main,)
 
 
 def register():

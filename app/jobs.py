@@ -130,7 +130,7 @@ class Job:
 
     def manifest(self) -> dict[str, Any]:
         return {
-            "app": "PBR Studio",
+            "app": "CrummyMaterials",
             "app_version": __version__,
             "job_id": self.id,
             "status": self.status,
@@ -259,7 +259,7 @@ class JobStore:
 
     @staticmethod
     def zip_name_for(job: Job) -> str:
-        return f"pbr-studio-{slugify(job.params.prompt, job.id)}-{job.id}.zip"
+        return f"crummy-materials-{slugify(job.params.prompt, job.id)}-{job.id}.zip"
 
     @staticmethod
     def _build_zip(job: Job) -> Path:
@@ -267,7 +267,7 @@ class JobStore:
         zip_path = job.output_dir / zip_name
         tmp_path = zip_path.with_suffix(".zip.tmp")
         model_notice = (
-            "PBR Studio material export\n"
+            "CrummyMaterials material export\n"
             "==========================\n\n"
             f"Model: {MODEL_REPO_ID}\n"
             f"Revision: {MODEL_REVISION}\n"

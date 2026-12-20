@@ -3,7 +3,7 @@
 RMBG-2.0 is non-commercial (CC BY-NC 4.0) and the official Hugging Face repo is
 gated. The downloader tries the official pinned revision first (using HF_TOKEN
 if present), then a pinned community mirror of the same weights unless
-PBR_RMBG_SOURCE=official|mirror overrides the order. The weights are never
+CRUMMY_RMBG_SOURCE=official|mirror overrides the order. The weights are never
 bundled in the distributable ZIP.
 """
 
@@ -79,7 +79,7 @@ def download_rmbg_model(force: bool = False, model_dir: Path | None = None) -> P
         from huggingface_hub import snapshot_download
 
         target.mkdir(parents=True, exist_ok=True)
-        source_pref = os.environ.get("PBR_RMBG_SOURCE", "auto").strip().lower()
+        source_pref = os.environ.get("CRUMMY_RMBG_SOURCE", "auto").strip().lower()
         token = (
             os.environ.get("HF_TOKEN")
             or os.environ.get("HUGGING_FACE_HUB_TOKEN")
@@ -92,7 +92,7 @@ def download_rmbg_model(force: bool = False, model_dir: Path | None = None) -> P
         if source_pref in ("auto", "mirror"):
             candidates.append(("mirror", RMBG_MIRROR_REPO_ID, RMBG_MIRROR_REVISION, None))
         if not candidates:
-            raise ValueError("PBR_RMBG_SOURCE must be auto, official or mirror.")
+            raise ValueError("CRUMMY_RMBG_SOURCE must be auto, official or mirror.")
 
         errors: list[str] = []
         for label, repo_id, revision, use_token in candidates:

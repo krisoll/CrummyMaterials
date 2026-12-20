@@ -1,6 +1,6 @@
-"""Build the standalone Local Studio Blender 5.2 extension ZIP.
+"""Build the standalone CrummyMaterials Blender 5.2 extension ZIP.
 
-Writes ``dist/local_studio_blender-<version>.zip`` (manifest and modules at the
+Writes ``dist/crummy_materials_blender-<version>.zip`` (manifest and modules at the
 archive root, ready for Blender's "Install from Disk"). The same package is
 served by the app at ``/api/blender/addon.zip``.
 """

@@ -1,4 +1,4 @@
-"""Local Studio Blender loader add-on entry point (Blender 5.2+ extension)."""
+"""CrummyMaterials Blender loader add-on entry point (Blender 5.2+ extension)."""
 
 from __future__ import annotations
 

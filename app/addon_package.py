@@ -1,4 +1,4 @@
-"""Package the Local Studio Blender add-on (Blender 5.2+ extension)."""
+"""Package the CrummyMaterials Blender add-on (Blender 5.2+ extension)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .config import BASE_DIR
 
-ADDON_ID = "local_studio_blender"
+ADDON_ID = "crummy_materials_blender"
 ADDON_DIR = BASE_DIR / "blender_addon"
 SKIP_DIR_NAMES = {"__pycache__", ".git", ".pytest_cache", ".idea", ".vscode"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".tmp", ".part"}
