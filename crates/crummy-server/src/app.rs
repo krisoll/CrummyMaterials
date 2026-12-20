@@ -757,6 +757,12 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         }
         _ => crate::photo::PhotoSettings::default(),
     };
+    if reference_mode == "faithful" && candidates > 1 && photo_settings.variation <= 0.0 {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "Multiple Photo Material variants need Variation above 0, otherwise they are identical. Raise Variation or choose 1 variant.",
+        ));
+    }
     let params = JobParams {
         prompt,
         negative_prompt,

@@ -174,7 +174,7 @@
     'photo-preset', 'photo-seed', 'photo-seed-dice', 'photo-variation', 'photo-variation-value',
     'photo-band', 'photo-band-value', 'photo-taper', 'photo-taper-value', 'photo-colorspace',
     'photo-preserve-color', 'photo-align-seam', 'photo-delight', 'photo-delight-value',
-    'photo-auto-strength', 'photo-variants', 'photo-output-summary',
+    'photo-auto-strength', 'photo-variants', 'photo-output-summary', 'photo-variant-warning',
     'palette-file', 'palette-drop', 'palette-empty', 'palette-loaded', 'palette-swatches',
     'palette-name', 'palette-remove', 'palette-count', 'palette-controls', 'palette-pattern',
     'palette-scale', 'palette-scale-value', 'palette-strength', 'palette-strength-value',
@@ -410,11 +410,21 @@
     ui['photo-delight-value'].textContent = `${Math.round(s.delight * 100)}%`;
   }
 
+  const PHOTO_MULTI_VARIANT_DEFAULT = 40;
+
+  function photoVariantCount() {
+    return Math.max(1, Math.min(4, Number(ui['photo-variants'] && ui['photo-variants'].value) || 1));
+  }
+
+  function photoNeedsVariation() {
+    return photoVariantCount() > 1 && photoSettings().variation <= 0;
+  }
+
   function updatePhotoOutputSummary() {
     const el = ui['photo-output-summary'];
     if (!el) return;
     const s = photoSettings();
-    const variants = Math.max(1, Math.min(4, Number(ui['photo-variants'] && ui['photo-variants'].value) || 1));
+    const variants = photoVariantCount();
     const vpct = Math.round(s.variation * 100);
     const variation = vpct > 0 ? `variation ${vpct}%` : 'deterministic';
     if (variants === 1) {
@@ -423,6 +433,23 @@
       const last = (s.seed + variants - 1) >>> 0;
       el.textContent = `${variants} variants - 512 x 512 native - seeds ${s.seed}-${last} - ${variation}${vpct > 0 ? '' : ' (identical at 0%)'}`;
     }
+    const needsVariation = variants > 1 && vpct === 0;
+    if (ui['photo-variant-warning']) ui['photo-variant-warning'].hidden = !needsVariation;
+    if (ui['generate-photo-btn']) {
+      ui['generate-photo-btn'].disabled = !!state.busy || needsVariation;
+      ui['generate-photo-btn'].classList.toggle('blocked', needsVariation);
+    }
+  }
+
+  function onPhotoVariantsChanged() {
+    // Multi-variant output with Variation 0 would produce identical copies, so
+    // selecting 2 or 4 variants switches on a sensible default variation.
+    if (photoVariantCount() > 1 && photoSettings().variation <= 0) {
+      ui['photo-variation'].value = String(PHOTO_MULTI_VARIANT_DEFAULT);
+      updatePhotoSettingsLabels();
+      if (state.photoPreviewMode) schedulePhotoPreview(0);
+    }
+    updatePhotoOutputSummary();
   }
 
   function setPhotoSettings(settings) {
@@ -461,6 +488,11 @@
     if (ui['photo-auto-strength']) {
       ui['photo-auto-strength'].disabled = !photo || busyExtra;
       ui['photo-auto-strength'].textContent = state.photoAutoStrength ? 'Finding...' : 'Auto';
+    }
+    if (ui['generate-photo-btn']) {
+      const blocked = photo && photoNeedsVariation();
+      ui['generate-photo-btn'].disabled = !!state.busy || blocked;
+      ui['generate-photo-btn'].classList.toggle('blocked', blocked);
     }
   }
 
@@ -807,7 +839,7 @@
   function setBusy(busy) {
     state.busy = busy;
     ui['generate-btn'].disabled = busy;
-    if (ui['generate-photo-btn']) ui['generate-photo-btn'].disabled = busy;
+    if (ui['generate-photo-btn']) ui['generate-photo-btn'].disabled = busy || (isPhotoMaterialMode() && photoNeedsVariation());
     if (!busy) setGenerateLabel('Generate material');
   }
 
@@ -1032,7 +1064,12 @@
       }
     }
 
-    const candidates = faithful ? Math.max(1, Math.min(4, Number(ui['photo-variants'].value) || 1)) : Math.max(1, Math.min(8, Number(ui.candidates.value) || 4));
+    const candidates = faithful ? photoVariantCount() : Math.max(1, Math.min(8, Number(ui.candidates.value) || 4));
+    if (faithful && candidates > 1 && photoSettings().variation <= 0) {
+      showFormError('Multiple variants need Variation above 0%, otherwise they are identical. Raise Variation or set Variants to 1.');
+      updatePhotoOutputSummary();
+      return;
+    }
     const guidance = faithful ? 7.5 : Math.max(1, Math.min(20, Number(ui.guidance.value) || 7.5));
 
     if (state.promptMode === 'text') {
@@ -3504,7 +3541,7 @@
     });
     ui['photo-preset'].addEventListener('change', () => applyPhotoPreset(ui['photo-preset'].value));
     ui['photo-auto-strength'].addEventListener('click', runPhotoAutoStrength);
-    ui['photo-variants'].addEventListener('change', updatePhotoOutputSummary);
+    ui['photo-variants'].addEventListener('change', onPhotoVariantsChanged);
     ui['photo-reset-settings'].addEventListener('click', () => {
       setPhotoSettings(PHOTO_DEFAULT_SETTINGS);
       if (state.photoPreviewMode) schedulePhotoPreview(0);

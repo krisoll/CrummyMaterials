@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.18.0)
+## Rust + Tauri app (0.18.1)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -120,6 +120,10 @@ Photo Material's seamless step is no longer a single strength knob, and the same
 - **Seeded variation.** **Seed** plus **Reroll** and a **Variation** slider (0-100%) control variation. Variation 0 is byte-identical to the deterministic 0.17.0 output. Above 0, a deterministic splitmix64 PRNG seeded by the seed jitters detail radius, height mix, relief, roughness base, AO strength, correction band, edge taper, de-light and seam strength (up to 3% times variation) inside their clamped ranges, chooses among the top five near-optimal seam offsets when Align seam is on, and adds periodic multi-octave micro-detail to height/normal/AO (amplitude up to 2.5%). The same seed and settings always give the same result. Requested settings are stored in `photo`; the effective varied values are recorded in `generator.photo_effective` and `photo_effective` in `material.json`.
 - **Variants per material.** Photo jobs accept 1, 2 or 4 variants. Each variant uses `seed + index`, gets its own folder and effective settings, and appears in the filmstrip as Variant 1..N; the result meta shows `variant N/M`, the seed, variation and active algorithm modes. Preview shows variant 1 for the current seed. With Variation 0 all variants are identical by design.
 - **Rust pipeline details.** FFT plans and the Poisson eigen table are cached per size. Preview, auto strength, job creation and **Re-apply to material** all call the same Rust derivation, so preview and final Base Color match pixel-for-pixel. Re-apply persists the requested and effective settings, updates the candidate seed, preserves output size and re-dithers the active palette. AO strength now flows through the native resize pipeline too, so the AO slider matches the final AO map.
+
+### Variants need variation (0.18.1)
+
+Selecting 2 or 4 variants in Photo Material while **Variation** is 0 now automatically raises Variation to **40%**, so a multi-variant job produces distinct materials instead of identical copies. Dragging Variation back to 0 with 2 or 4 variants selected shows an inline warning and disables **Create seamless material** until Variants is set back to 1 or Variation is raised again. Single-variant Photo Material stays deterministic at Variation 0 by default. Reset restores Variation 0 and shows the warning if 2 or 4 variants are still selected. At the API level, faithful Photo Material jobs with 2-4 candidates and Variation 0 are rejected with HTTP 400; a single candidate at Variation 0 remains valid.
 
 ### Auto-update (0.15.0)
 
@@ -248,7 +252,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.18.0 Rust app
+### Known gaps in the 0.18.1 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -927,7 +931,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.18.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.18.1.zip
 ```
 
 ## Notes and limitations

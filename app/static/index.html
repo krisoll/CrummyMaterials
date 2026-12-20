@@ -237,13 +237,14 @@
               <option value="4">4 variants</option>
             </select>
           </div>
+          <div class="inline-warning" id="photo-variant-warning" hidden>Multiple variants need <strong>Variation</strong> above 0%, otherwise they are identical. Raise Variation below or set Variants to 1.</div>
           <button type="button" class="primary-btn" id="generate-photo-btn">
             <span id="generate-photo-label">Create seamless material</span>
             <span class="primary-arrow" aria-hidden="true">&rarr;</span>
           </button>
           <div class="inline-error" id="photo-form-error" hidden></div>
           <div class="output-summary" id="photo-output-summary">1 material &middot; 512 &times; 512 native &middot; deterministic</div>
-          <p class="note">Add a reference image above (drag-and-drop or click to browse), adjust its crop, then create the material. Raise <strong>Variation</strong> (and reroll the seed) to get different results from the same photo; each variant uses seed + index. The output size buttons in the Inspector resize the finished maps afterwards.</p>
+          <p class="note">Add a reference image above (drag-and-drop or click to browse), adjust its crop, then create the material. Choosing 2 or 4 variants automatically raises <strong>Variation</strong> to 40% so the variants differ; reroll the seed for a different set. Each variant uses seed + index. The output size buttons in the Inspector resize the finished maps afterwards.</p>
         </section>
 
         <section class="panel photo-settings-panel" id="photo-settings-panel" hidden>
