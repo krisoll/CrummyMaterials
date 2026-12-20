@@ -6,11 +6,12 @@
   <title>CrummyMaterials — Texture Generator &amp; Background Remover</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314171c'/%3E%3Crect x='6' y='6' width='9' height='9' rx='2' fill='%23ff8a5b'/%3E%3Crect x='17' y='6' width='9' height='9' rx='2' fill='%2357b894'/%3E%3Crect x='6' y='17' width='9' height='9' rx='2' fill='%235f7fd8'/%3E%3Crect x='17' y='17' width='9' height='9' rx='2' fill='%23e5bd5a'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
   <div id="app">
-    <header class="topbar">
-      <div class="topbar-left">
+    <header class="topbar studio-menubar">
+      <div class="menubar-left">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
           <div>
@@ -18,12 +19,48 @@
             <div class="brand-sub">TEXTURE GENERATOR · BACKGROUND REMOVAL · LOCAL GPU</div>
           </div>
         </div>
-        <nav class="tool-tabs" role="tablist" aria-label="Tools">
-          <button type="button" class="tool-tab active" id="tab-pbr" role="tab" aria-selected="true" aria-controls="tool-pbr" data-tool="pbr">Texture Generator</button>
-          <button type="button" class="tool-tab" id="tab-bg" role="tab" aria-selected="false" aria-controls="tool-bg" data-tool="bg">Background Remover</button>
+        <nav class="menubar-menus" aria-label="Application menu">
+          <div class="menu-root">
+            <button type="button" class="menu-button" data-menu="file" aria-haspopup="true" aria-expanded="false">File</button>
+            <div class="menu-popup" id="menu-file" role="menu" hidden>
+              <button type="button" class="menu-item" role="menuitem" data-command="file.download"><span>Download selected ZIP</span><kbd>Ctrl+S</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="file.copy-folder"><span>Copy job folder path</span><kbd>Ctrl+Shift+C</kbd></button>
+              <div class="menu-sep" role="separator"></div>
+              <button type="button" class="menu-item" role="menuitem" data-command="file.refresh"><span>Refresh history</span></button>
+            </div>
+          </div>
+          <div class="menu-root">
+            <button type="button" class="menu-button" data-menu="view" aria-haspopup="true" aria-expanded="false">View</button>
+            <div class="menu-popup" id="menu-view" role="menu" hidden>
+              <button type="button" class="menu-item menu-check-item" role="menuitemcheckbox" data-command="view.toggle-left"><span class="menu-check"></span><span>Settings dock</span><kbd>[</kbd></button>
+              <button type="button" class="menu-item menu-check-item" role="menuitemcheckbox" data-command="view.toggle-right"><span class="menu-check"></span><span>Inspector dock</span><kbd>]</kbd></button>
+              <button type="button" class="menu-item menu-check-item" role="menuitemcheckbox" data-command="view.toggle-filmstrip"><span class="menu-check"></span><span>Candidate filmstrip</span></button>
+              <div class="menu-sep" role="separator"></div>
+              <button type="button" class="menu-item menu-check-item" role="menuitemcheckbox" data-command="view.toggle-tile"><span class="menu-check"></span><span>3 &times; 3 map tiling</span><kbd>T</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="view.reset-layout"><span>Reset layout</span></button>
+            </div>
+          </div>
+          <div class="menu-root">
+            <button type="button" class="menu-button" data-menu="tools" aria-haspopup="true" aria-expanded="false">Tools</button>
+            <div class="menu-popup" id="menu-tools" role="menu" hidden>
+              <button type="button" class="menu-item" role="menuitem" data-command="tool.pbr"><span>Texture Generator</span><kbd>1</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="tool.bg"><span>Background Remover</span><kbd>2</kbd></button>
+              <div class="menu-sep" role="separator"></div>
+              <button type="button" class="menu-item" role="menuitem" data-command="tool.addon"><span>Download Blender 5.2 add-on</span></button>
+            </div>
+          </div>
+          <div class="menu-root">
+            <button type="button" class="menu-button" data-menu="help" aria-haspopup="true" aria-expanded="false">Help</button>
+            <div class="menu-popup" id="menu-help" role="menu" hidden>
+              <button type="button" class="menu-item" role="menuitem" data-command="help.shortcuts"><span>Keyboard shortcuts</span><kbd>?</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="help.model"><span>StableMaterials model card</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="help.repo"><span>CrummyMaterials on GitHub</span></button>
+            </div>
+          </div>
         </nav>
       </div>
-      <div class="topbar-right">
+      <div class="menubar-right">
+        <div class="topbar-right">
         <div class="model-pill" id="model-pill" title="Model status">
           <span class="status-dot" id="model-dot"></span>
           <span id="model-pill-text">Checking model…</span>
@@ -36,7 +73,18 @@
           title="Download the Blender 5.2 loader add-on (CrummyMaterials) to load recent materials and cutouts. Install via Edit &gt; Preferences &gt; Get Extensions &gt; Install from Disk.">Blender add-on</a>
         <div class="gpu-pill" id="gpu-pill" title="Inference device">GPU</div>
       </div>
+      </div>
     </header>
+  <div class="studio-shell">
+    <aside class="tool-rail" aria-label="Tools">
+      <nav class="tool-tabs" role="tablist" aria-label="Tools">
+          <button type="button" class="tool-tab active" id="tab-pbr" role="tab" aria-selected="true" aria-controls="tool-pbr" data-tool="pbr">Texture Generator</button>
+          <button type="button" class="tool-tab" id="tab-bg" role="tab" aria-selected="false" aria-controls="tool-bg" data-tool="bg">Background Remover</button>
+        </nav>
+      <div class="rail-spacer"></div>
+      <button type="button" class="rail-help" data-command="help.shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button>
+    </aside>
+    <div class="studio-main">
 
     <div id="tool-pbr" class="tool-view" role="tabpanel" aria-labelledby="tab-pbr">
     <div class="workspace">
@@ -218,31 +266,12 @@
           <p class="note">Palette PNG strip (one pixel per color) or .pal (JASC-PAL, RIFF PAL, GIMP). Tweak the pattern, scale and strength for a live preview on the selected Base Color; <strong>Apply to material</strong> updates the Base Color, manifest and ZIP. Other maps are untouched.</p>
         </section>
 
-        <section class="panel model-panel" id="model-panel">
-          <div class="model-row">
-            <span class="status-dot" id="model-dot-2"></span>
-            <div class="model-text">
-              <strong id="model-title">Checking model…</strong>
-              <span id="model-sub">StableMaterials snapshot</span>
-            </div>
-          </div>
-          <div class="model-help" id="model-help" hidden>
-            Run <code>run.cmd</code> (or <code>.\install.ps1</code>) to download the pinned snapshot.
-          </div>
-        </section>
+        
 
-        <section class="panel history-panel">
-          <div class="panel-head compact">
-            <h2>Recent jobs</h2>
-            <button type="button" class="link-btn" id="refresh-history">Refresh</button>
-          </div>
-          <div id="history-list" class="history-list">
-            <div class="history-empty">No jobs yet.</div>
-          </div>
-        </section>
+        
       </aside>
-
-      <main class="main">
+      <div class="dock-splitter" data-split="left" role="separator" aria-orientation="vertical" title="Drag to resize the settings dock"></div>
+      <main class="main studio-stage">
         <section id="empty-state" class="empty-state">
           <div class="hero-copy">
             <div class="kicker">STABLEMATERIALS · 64–2048 PX · LOCAL GPU</div>
@@ -327,7 +356,13 @@
               <div class="viewer-note" id="viewer-note"></div>
             </div>
 
-            <div class="maps-column">
+            
+          </section>
+        </section>
+      </main>
+      <div class="dock-splitter" data-split="right" role="separator" aria-orientation="vertical" title="Drag to resize the inspector dock"></div>
+      <aside class="right-dock dock-right" id="pbr-right-dock" aria-label="Map inspector and history">
+        <div class="maps-column">
               <div class="maps-head">
                 <div>
                   <div class="kicker">MAP INSPECTOR</div>
@@ -348,9 +383,28 @@
                 <table class="seam-table" id="seam-table"></table>
               </div>
             </div>
-          </section>
+        <section class="panel history-panel">
+          <div class="panel-head compact">
+            <h2>Recent jobs</h2>
+            <button type="button" class="link-btn" id="refresh-history">Refresh</button>
+          </div>
+          <div id="history-list" class="history-list">
+            <div class="history-empty">No jobs yet.</div>
+          </div>
         </section>
-      </main>
+        <section class="panel model-panel" id="model-panel">
+          <div class="model-row">
+            <span class="status-dot" id="model-dot-2"></span>
+            <div class="model-text">
+              <strong id="model-title">Checking model…</strong>
+              <span id="model-sub">StableMaterials snapshot</span>
+            </div>
+          </div>
+          <div class="model-help" id="model-help" hidden>
+            Run <code>run.cmd</code> (or <code>.\install.ps1</code>) to download the pinned snapshot.
+          </div>
+        </section>
+      </aside>
     </div>
     </div>
 
@@ -387,21 +441,7 @@
             <div class="output-summary" id="bg-summary">Transparent PNG at original resolution · RMBG-2.0 · local GPU</div>
           </section>
 
-          <section class="panel" id="bg-model-panel">
-            <div class="model-row">
-              <span class="status-dot" id="bg-model-dot-2"></span>
-              <div class="model-text">
-                <strong id="bg-model-title">Checking RMBG-2.0…</strong>
-                <span id="bg-model-sub">Background removal model</span>
-              </div>
-            </div>
-            <div class="bg-model-progress" id="bg-model-progress" hidden>
-              <div class="progress-track"><div class="progress-fill indeterminate"></div></div>
-            </div>
-            <div class="inline-error" id="bg-model-error" hidden></div>
-            <button type="button" class="ghost-btn bg-model-btn" id="bg-model-btn" hidden>Download model</button>
-            <p class="note">BRIA <strong>RMBG-2.0</strong> runs locally on your GPU. Non-commercial use only (CC BY-NC 4.0); weights are downloaded on first use, never bundled. <a href="https://huggingface.co/briaai/RMBG-2.0" target="_blank" rel="noopener">Model card</a>.</p>
-          </section>
+          
 
           <section class="panel" id="bg-edge-panel">
             <div class="panel-head">
@@ -469,18 +509,10 @@
             <p class="note">Palette PNG strip (one pixel per color) or .pal (JASC-PAL, RIFF PAL, GIMP). Dithering remaps the cutout colors only; transparency and edge refinement are kept. Tweak pattern, scale and strength for a live preview, then <strong>Apply to cutout</strong> to update the PNG, thumbnail and ZIP.</p>
           </section>
 
-          <section class="panel history-panel">
-            <div class="panel-head compact">
-              <h2>Recent removals</h2>
-              <button type="button" class="link-btn" id="bg-refresh-history">Refresh</button>
-            </div>
-            <div id="bg-history" class="history-list bg-history">
-              <div class="history-empty">No images yet.</div>
-            </div>
-          </section>
+          
         </aside>
-
-        <main class="main bg-main">
+          <div class="dock-splitter" data-split="left" role="separator" aria-orientation="vertical" title="Drag to resize the settings dock"></div>
+          <main class="main bg-main studio-stage">
           <section id="bg-empty" class="empty-state bg-empty">
             <div class="hero-copy">
               <div class="kicker">BRIA RMBG-2.0 · LOCAL GPU · ORIGINAL RESOLUTION</div>
@@ -577,9 +609,99 @@
             </section>
           </section>
         </main>
+        <div class="dock-splitter" data-split="right" role="separator" aria-orientation="vertical" title="Drag to resize the inspector dock"></div>
+        <aside class="right-dock dock-right" id="bg-right-dock" aria-label="Cutout inspector and history">
+        <section class="panel bg-inspector-panel" id="bg-inspector">
+          <div class="panel-head compact">
+            <span class="eyebrow">INSPECTOR</span>
+            <h2>Cutout details</h2>
+          </div>
+          <dl class="inspector-list">
+            <div><dt>File</dt><dd id="bg-inspector-file">&mdash;</dd></div>
+            <div><dt>Source size</dt><dd id="bg-inspector-size">&mdash;</dd></div>
+            <div><dt>Inference</dt><dd id="bg-inspector-model">RMBG-2.0 &middot; local GPU</dd></div>
+            <div><dt>Edge shift</dt><dd id="bg-inspector-erode">0 px</dd></div>
+            <div><dt>Feather</dt><dd id="bg-inspector-feather">0 px</dd></div>
+            <div><dt>Palette</dt><dd id="bg-inspector-palette">None</dd></div>
+          </dl>
+          <p class="note">Live values for the open cutout. Use the toolbar above the preview to switch between before/after, cutout and mask, and to pick a backdrop.</p>
+        </section>
+          <section class="panel history-panel">
+            <div class="panel-head compact">
+              <h2>Recent removals</h2>
+              <button type="button" class="link-btn" id="bg-refresh-history">Refresh</button>
+            </div>
+            <div id="bg-history" class="history-list bg-history">
+              <div class="history-empty">No images yet.</div>
+            </div>
+          </section>
+          <section class="panel" id="bg-model-panel">
+            <div class="model-row">
+              <span class="status-dot" id="bg-model-dot-2"></span>
+              <div class="model-text">
+                <strong id="bg-model-title">Checking RMBG-2.0…</strong>
+                <span id="bg-model-sub">Background removal model</span>
+              </div>
+            </div>
+            <div class="bg-model-progress" id="bg-model-progress" hidden>
+              <div class="progress-track"><div class="progress-fill indeterminate"></div></div>
+            </div>
+            <div class="inline-error" id="bg-model-error" hidden></div>
+            <button type="button" class="ghost-btn bg-model-btn" id="bg-model-btn" hidden>Download model</button>
+            <p class="note">BRIA <strong>RMBG-2.0</strong> runs locally on your GPU. Non-commercial use only (CC BY-NC 4.0); weights are downloaded on first use, never bundled. <a href="https://huggingface.co/briaai/RMBG-2.0" target="_blank" rel="noopener">Model card</a>.</p>
+          </section>
+        </aside>
       </div>
     </section>
+    </div>
+    </div>
+    <footer class="statusbar" aria-label="Status bar">
+      <div class="status-group status-model">
+        <span class="status-dot" id="status-model-dot"></span>
+        <span id="status-model-text">Connecting&hellip;</span>
+      </div>
+      <div class="status-group" id="status-gpu">GPU</div>
+      <div class="status-group status-job">
+        <span id="status-job-text">Idle</span>
+        <span class="status-job-track"><span class="status-job-fill" id="status-job-fill"></span></span>
+      </div>
+      <div class="status-spacer"></div>
+      <div class="status-group status-mono" id="status-port">:8765</div>
+      <div class="status-group status-mono" id="status-version">CrummyMaterials</div>
+    </footer>
   </div>
+
+  <dialog class="studio-dialog" id="shortcuts-dialog" aria-labelledby="shortcuts-title">
+    <div class="studio-dialog-head">
+      <div>
+        <div class="kicker">HELP</div>
+        <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+      </div>
+      <button type="button" class="icon-btn" id="shortcuts-close" aria-label="Close shortcuts" title="Close">&times;</button>
+    </div>
+    <div class="shortcut-grid">
+      <div class="shortcut-section"><h3>Workspace</h3>
+        <dl>
+          <div><dt>Texture Generator</dt><dd><kbd>1</kbd></dd></div>
+          <div><dt>Background Remover</dt><dd><kbd>2</kbd></dd></div>
+          <div><dt>Toggle settings dock</dt><dd><kbd>[</kbd></dd></div>
+          <div><dt>Toggle inspector dock</dt><dd><kbd>]</kbd></dd></div>
+          <div><dt>Reset layout</dt><dd><kbd>Ctrl</kbd> <kbd>0</kbd></dd></div>
+        </dl>
+      </div>
+      <div class="shortcut-section"><h3>Actions</h3>
+        <dl>
+          <div><dt>Generate / remove background</dt><dd><kbd>Ctrl</kbd> <kbd>Enter</kbd></dd></div>
+          <div><dt>Download selected ZIP</dt><dd><kbd>Ctrl</kbd> <kbd>S</kbd></dd></div>
+          <div><dt>Copy job folder path</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dd></div>
+          <div><dt>Toggle 3 &times; 3 map tiling</dt><dd><kbd>T</kbd></dd></div>
+          <div><dt>Refresh history</dt><dd><kbd>F5</kbd></dd></div>
+          <div><dt>Close dialog / menu</dt><dd><kbd>Esc</kbd></dd></div>
+        </dl>
+      </div>
+    </div>
+    <p class="note">Text fields keep their normal typing and undo shortcuts. Click a panel header to collapse or expand it; drag the thin dividers to resize docks.</p>
+  </dialog>
 
   <dialog class="crop-dialog" id="crop-dialog" aria-labelledby="crop-title">
     <div class="crop-panel">
@@ -651,5 +773,6 @@
   <script src="/static/perspective.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/bg.js"></script>
+  <script src="/static/layout.js"></script>
 </body>
 </html>

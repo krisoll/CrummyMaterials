@@ -33,6 +33,7 @@ from .bg_store import (
     validate_edges,
 )
 from .config import (
+    BG_OUTPUT_DIR,
     DEFAULT_GUIDE_STRENGTH,
     DEFAULT_NEGATIVE_PROMPT,
     DEFAULT_SIZE,
@@ -120,6 +121,8 @@ def health() -> dict:
         "native_size": NATIVE_SIZE,
         "sizes": list(SUPPORTED_SIZES),
         "busy": busy,
+        "output_dir": str(OUTPUT_DIR),
+        "bg_output_dir": str(BG_OUTPUT_DIR),
         "blender_addon": {
             "version": __version__,
             "url": "/api/blender/addon.zip",

@@ -47,6 +47,8 @@ const APP_JS: &[u8] = include_bytes!("../../../app/static/app.js");
 const BG_JS: &[u8] = include_bytes!("../../../app/static/bg.js");
 const PERSPECTIVE_JS: &[u8] = include_bytes!("../../../app/static/perspective.js");
 const STYLES_CSS: &[u8] = include_bytes!("../../../app/static/styles.css");
+const STUDIO_CSS: &[u8] = include_bytes!("../../../app/static/studio.css");
+const LAYOUT_JS: &[u8] = include_bytes!("../../../app/static/layout.js");
 
 pub struct AppStateInner {
     pub paths: crate::config::Paths,
@@ -376,6 +378,8 @@ async fn static_asset(AxPath(path): AxPath<String>) -> Response {
         "bg.js" => (BG_JS, "text/javascript; charset=utf-8"),
         "perspective.js" => (PERSPECTIVE_JS, "text/javascript; charset=utf-8"),
         "styles.css" => (STYLES_CSS, "text/css; charset=utf-8"),
+        "studio.css" => (STUDIO_CSS, "text/css; charset=utf-8"),
+        "layout.js" => (LAYOUT_JS, "text/javascript; charset=utf-8"),
         "index.html" => (INDEX_HTML, "text/html; charset=utf-8"),
         _ => return api_error(StatusCode::NOT_FOUND, "Not found."),
     };
@@ -489,6 +493,8 @@ async fn health(State(state): State<AppState>) -> Response {
         "native_size": NATIVE_SIZE,
         "sizes": SUPPORTED_SIZES,
         "busy": busy,
+        "output_dir": state.inner.paths.output_dir,
+        "bg_output_dir": state.inner.paths.bg_output_dir,
         "blender_addon": {
             "version": ADDON_VERSION,
             "url": "/api/blender/addon.zip",

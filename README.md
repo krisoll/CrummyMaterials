@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.12.0)
+## Rust + Tauri app (0.13.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -32,6 +32,39 @@ The Rust palette engine is verified pixel-for-pixel against the Python
 reference (CIELAB nearest-two lookup, Bayer 4/8, dots, deterministic noise,
 scale, strength and seamless phase selection). The Rust server also passes
 pixel-parity checks for Background Remover mask erosion and palette reduction.
+
+### Studio interface (0.13.0)
+
+The web/Tauri UI is laid out like a desktop studio workbench, still with the
+CrummyMaterials orange/teal/blue identity and no frontend build step:
+
+- **Menu bar** ? `File` (download selected ZIP, copy the selected job/cutout
+  folder path, refresh history), `View` (toggle settings dock, inspector dock
+  or candidate filmstrip, toggle 3 x 3 tiling, reset layout), `Tools` (switch
+  tool, download the Blender add-on), `Help` (keyboard shortcuts, model card,
+  GitHub repository).
+- **Tool rail** ? Texture Generator and Background Remover as a vertical rail
+  on the left.
+- **Resizable docks** ? Settings on the left, viewport and candidate filmstrip
+  in the center, and a right dock with the **Map Inspector** (map tabs, map
+  preview, seam check), recent jobs and model status for Texture Generator;
+  the Background Remover uses the same frame with cutout details, recent
+  removals and RMBG model status on the right. Drag the thin dividers to
+  resize, double-click a divider to reset it, click a panel header to collapse
+  it. Dock widths, dock visibility and filmstrip state persist in
+  `localStorage`; **View > Reset layout** restores the defaults.
+- **Status bar** ? active model state, GPU/VRAM, job progress, server port and
+  app version.
+- **Keyboard shortcuts** ? `1` / `2` switch tools, `Ctrl+Enter` runs the
+  primary action, `Ctrl+S` downloads the selected ZIP, `Ctrl+Shift+C` copies
+  the selected job folder path, `T` toggles 3 x 3 tiling, `F5` refreshes
+  history, `[` / `]` toggle the settings/inspector docks, `Ctrl+0` resets the
+  layout, `?` opens the shortcut reference and `Esc` closes menus/dialogs.
+  Shortcuts are ignored while typing in a field (except `Ctrl+Enter` and
+  `Ctrl+S`).
+- The layout lives in `app/static/index.html`, `studio.css` and `layout.js`
+  next to the existing `app.js` / `bg.js`; the Rust server embeds the new
+  assets, and the Python reference server serves them from the same folder.
 
 ### Run from the checkout
 
@@ -61,7 +94,7 @@ cargo tauri build
 ```
 
 Installers are written to `target\release\bundle\` (NSIS `*-setup.exe` and
-MSI). Pushing a tag such as `v0.12.0` runs
+MSI). Pushing a tag such as `v0.13.0` runs
 `.github/workflows/release.yml`, which runs the Rust tests, builds the
 installers on Windows, and publishes them to
 [GitHub Releases](https://github.com/krisoll/CrummyMaterials/releases). Updates
@@ -90,7 +123,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.12.0 Rust app
+### Known gaps in the 0.13.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -100,6 +133,8 @@ Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
   cutout composition and palette reduction match the Python reference exactly.
 - In-app automatic update download is not wired yet; GitHub Releases publishes
   the installers for manual upgrade.
+- The first-run StableMaterials auto-download has no progress bar; the UI shows
+  **Loading StableMaterials?** while it runs.
 
 ---
 
@@ -769,7 +804,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.12.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.13.0.zip
 ```
 
 ## Notes and limitations

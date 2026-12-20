@@ -73,6 +73,8 @@
     'bg-backdrop-custom', 'bg-frame-wrap', 'bg-frame', 'bg-img-original', 'bg-img-mask',
     'bg-img-cutout', 'bg-compare-divider', 'bg-compare-tag-before', 'bg-compare-tag-after',
     'bg-stage-help',
+    'bg-inspector-file', 'bg-inspector-size', 'bg-inspector-model',
+    'bg-inspector-erode', 'bg-inspector-feather', 'bg-inspector-palette',
   ];
   const ui = Object.fromEntries(IDS.map((id) => [id, document.getElementById(id)]));
 
@@ -465,13 +467,42 @@
     ui['bg-erode-value'].textContent = erodeLabel;
     ui['bg-feather-value'].textContent = `${fmtPx(state.feather)} px`;
     ui['bg-edges-reset'].disabled = disabled || (state.erode === 0 && state.feather === 0);
+    renderInspector();
+  }
+
+  function renderInspector() {
+    if (!ui['bg-inspector-file']) return;
+    const r = state.result;
+    if (!r) {
+      ui['bg-inspector-file'].textContent = '\u2014';
+      ui['bg-inspector-size'].textContent = '\u2014';
+      ui['bg-inspector-model'].textContent = 'RMBG-2.0 \u00b7 local GPU';
+      ui['bg-inspector-erode'].textContent = '0 px';
+      ui['bg-inspector-feather'].textContent = '0 px';
+      ui['bg-inspector-palette'].textContent = 'None';
+      return;
+    }
+    ui['bg-inspector-file'].textContent = r.filename || '\u2014';
+    ui['bg-inspector-size'].textContent = `${r.width} \u00d7 ${r.height} px`;
+    const device = state.status && state.status.device === 'cuda' ? 'CUDA fp16' : 'CPU';
+    ui['bg-inspector-model'].textContent = `RMBG-2.0 \u00b7 ${device} \u00b7 ${formatSeconds(r.seconds)}`;
+    const erode = state.erode > 0 ? `+${state.erode} px` : (state.erode < 0 ? `${state.erode} px` : '0 px');
+    ui['bg-inspector-erode'].textContent = erode;
+    ui['bg-inspector-feather'].textContent = `${fmtPx(state.feather)} px`;
+    const pal = r.palette;
+    if (pal && Number(pal.colors) > 0) {
+      const pat = PALETTE_PATTERN_LABELS[pal.pattern] || pal.pattern || 'pattern';
+      ui['bg-inspector-palette'].textContent = `${pal.colors} colors \u00b7 ${pat}`;
+    } else {
+      ui['bg-inspector-palette'].textContent = 'None';
+    }
   }
 
   function renderResultMeta() {
     const r = state.result;
     const meta = ui['bg-result-meta'];
     meta.textContent = '';
-    if (!r) return;
+    if (!r) { renderInspector(); return; }
     const dtype = state.status ? (state.status.device === 'cuda' ? ' · fp16' : ' · fp32') : '';
     const parts = [
       `${r.width} × ${r.height} px`,
@@ -490,6 +521,7 @@
       if (i) meta.appendChild(el('span', 'meta-sep', '·'));
       meta.appendChild(el('span', '', text));
     });
+    renderInspector();
   }
 
   function renderDownloads() {
