@@ -23,10 +23,15 @@
           <div class="menu-root">
             <button type="button" class="menu-button" data-menu="file" aria-haspopup="true" aria-expanded="false">File</button>
             <div class="menu-popup" id="menu-file" role="menu" hidden>
-              <button type="button" class="menu-item" role="menuitem" data-command="file.download"><span>Download selected ZIP</span><kbd>Ctrl+S</kbd></button>
-              <button type="button" class="menu-item" role="menuitem" data-command="file.copy-folder"><span>Copy job folder path</span><kbd>Ctrl+Shift+C</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="project.new"><span>New Project</span><kbd>Ctrl+N</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="project.open"><span>Open Project&hellip;</span><kbd>Ctrl+O</kbd></button>
               <div class="menu-sep" role="separator"></div>
-              <button type="button" class="menu-item" role="menuitem" data-command="file.refresh"><span>Refresh history</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="project.save"><span>Save Project</span><kbd>Ctrl+S</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="project.save-as"><span>Save Project As&hellip;</span><kbd>Ctrl+Shift+S</kbd></button>
+              <div class="menu-sep" role="separator"></div>
+              <button type="button" class="menu-item" role="menuitem" data-command="file.download"><span>Export selected material&hellip;</span><kbd>Ctrl+E</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="file.copy-folder"><span>Copy cache folder path</span><kbd>Ctrl+Shift+C</kbd></button>
+              <button type="button" class="menu-item" role="menuitem" data-command="file.refresh"><span>Refresh history</span><kbd>F5</kbd></button>
             </div>
           </div>
           <div class="menu-root">
@@ -58,6 +63,11 @@
             </div>
           </div>
         </nav>
+        <div class="project-chip" id="project-chip" title="Active workspace project (temporary until saved)">
+          <span class="project-dot" id="project-dirty-dot" aria-hidden="true"></span>
+          <span class="project-kind" id="project-kind">PBR</span>
+          <span id="project-name">Untitled material</span>
+        </div>
       </div>
       <div class="menubar-right">
         <div class="topbar-right">
@@ -311,7 +321,7 @@
               <div class="result-meta" id="result-meta"></div>
             </div>
             <div class="results-actions">
-              <a class="download-btn" id="download-zip" href="#">Download ZIP <span aria-hidden="true">↓</span></a>
+              <a class="download-btn" id="download-zip" href="#" data-export="pbr" title="Export all candidates as a ZIP archive using a Save dialog">Export material <span aria-hidden="true">&hellip;</span></a>
             </div>
           </div>
 
@@ -569,9 +579,9 @@
                 <div class="result-meta" id="bg-result-meta"></div>
               </div>
               <div class="results-actions bg-downloads">
-                <a class="download-btn" id="bg-download-cutout" href="#" download>Transparent PNG <span aria-hidden="true">↓</span></a>
-                <a class="ghost-btn bg-download-link" id="bg-download-mask" href="#" download>Mask PNG</a>
-                <a class="ghost-btn bg-download-link" id="bg-download-zip" href="#" download>ZIP</a>
+                <a class="download-btn" id="bg-download-cutout" href="#" download data-export="bg-cutout" title="Export the transparent cutout PNG using a Save dialog">Export cutout <span aria-hidden="true">&hellip;</span></a>
+                <a class="ghost-btn bg-download-link" id="bg-download-mask" href="#" download data-export="bg-mask" title="Export the grayscale alpha mask PNG">Export mask</a>
+                <a class="ghost-btn bg-download-link" id="bg-download-zip" href="#" download data-export="bg-zip" title="Export cutout, mask and palette as a ZIP archive">Export ZIP</a>
               </div>
             </div>
 
@@ -684,6 +694,8 @@
         <dl>
           <div><dt>Texture Generator</dt><dd><kbd>1</kbd></dd></div>
           <div><dt>Background Remover</dt><dd><kbd>2</kbd></dd></div>
+          <div><dt>New / Open project</dt><dd><kbd>Ctrl</kbd> <kbd>N</kbd> / <kbd>Ctrl</kbd> <kbd>O</kbd></dd></div>
+          <div><dt>Save / Save project as</dt><dd><kbd>Ctrl</kbd> <kbd>S</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></dd></div>
           <div><dt>Toggle settings dock</dt><dd><kbd>[</kbd></dd></div>
           <div><dt>Toggle inspector dock</dt><dd><kbd>]</kbd></dd></div>
           <div><dt>Reset layout</dt><dd><kbd>Ctrl</kbd> <kbd>0</kbd></dd></div>
@@ -692,15 +704,15 @@
       <div class="shortcut-section"><h3>Actions</h3>
         <dl>
           <div><dt>Generate / remove background</dt><dd><kbd>Ctrl</kbd> <kbd>Enter</kbd></dd></div>
-          <div><dt>Download selected ZIP</dt><dd><kbd>Ctrl</kbd> <kbd>S</kbd></dd></div>
-          <div><dt>Copy job folder path</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dd></div>
+          <div><dt>Export selected material</dt><dd><kbd>Ctrl</kbd> <kbd>E</kbd></dd></div>
+          <div><dt>Copy cache folder path</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></dd></div>
           <div><dt>Toggle 3 &times; 3 map tiling</dt><dd><kbd>T</kbd></dd></div>
           <div><dt>Refresh history</dt><dd><kbd>F5</kbd></dd></div>
           <div><dt>Close dialog / menu</dt><dd><kbd>Esc</kbd></dd></div>
         </dl>
       </div>
     </div>
-    <p class="note">Text fields keep their normal typing and undo shortcuts. Click a panel header to collapse or expand it; drag the thin dividers to resize docks.</p>
+    <p class="note">Generated materials and cutouts are temporary session cache: they are cleared when the app closes unless you save them into a project or export them.</p>
   </dialog>
 
   <dialog class="crop-dialog" id="crop-dialog" aria-labelledby="crop-title">

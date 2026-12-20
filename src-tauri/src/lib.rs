@@ -7,9 +7,11 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crummy_server::{bind_first_available, router, AppState, Paths, DEFAULT_PORT};
+use crummy_server::{bind_first_available, projects, router, AppState, Paths, DEFAULT_PORT};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
@@ -54,14 +56,20 @@ fn find_running_server() -> Option<u16> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .setup(|app| {
+    let owns_server = Arc::new(AtomicBool::new(false));
+    let owns_setup = owns_server.clone();
+    let cleanup_paths = Paths::discover();
+    let cleanup_setup = cleanup_paths.clone();
+
+    let app = tauri::Builder::default()
+        .setup(move |app| {
             let port;
             if let Some(existing) = find_running_server() {
                 port = existing;
                 eprintln!("CrummyMaterials desktop attaching to running server on port {port}");
             } else {
-                let paths = Paths::discover();
+                owns_setup.store(true, Ordering::SeqCst);
+                let paths = cleanup_setup.clone();
                 eprintln!(
                     "CrummyMaterials {} desktop | data: {} | models: {}",
                     crummy_server::VERSION,
@@ -95,6 +103,16 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running CrummyMaterials");
+        .build(tauri::generate_context!())
+        .expect("error while building CrummyMaterials");
+
+    app.run(move |_app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            if owns_server.load(Ordering::SeqCst) {
+                // Ephemeral generated textures/cutouts are cleared on exit; the
+                // next launch also clears leftovers after a crash.
+                projects::cleanup_cache(&cleanup_paths);
+            }
+        }
+    });
 }

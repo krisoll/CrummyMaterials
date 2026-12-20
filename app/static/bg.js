@@ -969,6 +969,7 @@
       state.paletteBusy = false;
       state.result = data;
       state.paletteLiveActive = false;
+      document.dispatchEvent(new CustomEvent('studio:dirty'));
       replaceHistoryEntry(data);
       state.edgeToken += 1;
       if (state.edgeTimer) {
@@ -1018,6 +1019,7 @@
       state.paletteBusy = false;
       state.result = data;
       state.paletteLiveActive = false;
+      document.dispatchEvent(new CustomEvent('studio:dirty'));
       replaceHistoryEntry(data);
       state.edgeToken += 1;
       if (state.edgeTimer) {

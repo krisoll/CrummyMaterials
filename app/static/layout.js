@@ -35,6 +35,20 @@
   let jobFrame = 0;
   let statusTimer = null;
 
+  const PROJECT_STORE_KEY = 'crummy.projects.v1';
+  const PROJECT_DEFAULTS = {
+    pbr: { name: 'Untitled material', path: null },
+    bg: { name: 'Untitled cutout', path: null },
+  };
+  let projectInfo = loadProjects();
+  const projectDirty = { pbr: false, bg: false };
+  let exportFallback = false;
+  let dirtyWatcherReady = false;
+  let prevResultsHidden = true;
+  let prevBgViewHidden = true;
+  let prevProgressHidden = true;
+  let prevBgWorkingHidden = true;
+
   function savePrefs() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch (_) { /* private mode */ }
   }
@@ -57,6 +71,208 @@
   function activeTool() {
     const bg = document.getElementById('tool-bg');
     return bg && !bg.hidden ? 'bg' : 'pbr';
+  }
+
+  // ---------------------------------------------------------------- projects
+
+  function loadProjects() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PROJECT_STORE_KEY) || '{}');
+      return {
+        pbr: { ...PROJECT_DEFAULTS.pbr, ...(raw.pbr || {}) },
+        bg: { ...PROJECT_DEFAULTS.bg, ...(raw.bg || {}) },
+      };
+    } catch (_) {
+      return { pbr: { ...PROJECT_DEFAULTS.pbr }, bg: { ...PROJECT_DEFAULTS.bg } };
+    }
+  }
+
+  function saveProjects() {
+    try { localStorage.setItem(PROJECT_STORE_KEY, JSON.stringify(projectInfo)); } catch (_) { /* private mode */ }
+  }
+
+  function updateProjectChip() {
+    const tool = activeTool();
+    const nameEl = document.getElementById('project-name');
+    const kindEl = document.getElementById('project-kind');
+    const dot = document.getElementById('project-dirty-dot');
+    const chip = document.getElementById('project-chip');
+    const info = projectInfo[tool] || PROJECT_DEFAULTS[tool];
+    if (nameEl) nameEl.textContent = info.name || PROJECT_DEFAULTS[tool].name;
+    if (kindEl) kindEl.textContent = tool === 'bg' ? 'BG' : 'PBR';
+    if (dot) dot.classList.toggle('dirty', !!projectDirty[tool]);
+    if (chip) {
+      const where = info.path || 'Temporary session - save as a .crummy project to keep it';
+      chip.title = `${where}${projectDirty[tool] ? ' (unsaved changes)' : ''}`;
+      chip.classList.toggle('dirty', !!projectDirty[tool]);
+    }
+  }
+
+  function markDirty(tool) {
+    const target = tool || activeTool();
+    projectDirty[target] = true;
+    updateProjectChip();
+  }
+
+  function watchDirty() {
+    const results = document.getElementById('results');
+    const bgView = document.getElementById('bg-result-view');
+    const progress = document.getElementById('progress-panel');
+    const bgWorking = document.getElementById('bg-working');
+    const resultsHidden = results ? results.hidden : true;
+    const bgHidden = bgView ? bgView.hidden : true;
+    const progressHidden = progress ? progress.hidden : true;
+    const bgWorkingHidden = bgWorking ? bgWorking.hidden : true;
+    if (!dirtyWatcherReady) {
+      prevResultsHidden = resultsHidden;
+      prevBgViewHidden = bgHidden;
+      prevProgressHidden = progressHidden;
+      prevBgWorkingHidden = bgWorkingHidden;
+      return;
+    }
+    if (prevProgressHidden && !progressHidden) markDirty('pbr');
+    if (prevBgWorkingHidden && !bgWorkingHidden) markDirty('bg');
+    if (prevResultsHidden && !resultsHidden) markDirty('pbr');
+    if (prevBgViewHidden && !bgHidden) markDirty('bg');
+    prevResultsHidden = resultsHidden;
+    prevBgViewHidden = bgHidden;
+    prevProgressHidden = progressHidden;
+    prevBgWorkingHidden = bgWorkingHidden;
+  }
+
+  async function postJson(url, body) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) { data = null; }
+      return { res, data };
+    } catch (err) {
+      return { res: null, data: null, error: err };
+    }
+  }
+
+  function defaultProjectName(tool) {
+    return tool === 'bg' ? PROJECT_DEFAULTS.bg.name : PROJECT_DEFAULTS.pbr.name;
+  }
+
+  function reloadTool(tool) {
+    if (tool === 'bg') {
+      location.hash = '#background-remover';
+    } else {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+    location.reload();
+  }
+
+  function confirmDiscard(message) {
+    return !projectDirty.pbr && !projectDirty.bg ? true : window.confirm(message);
+  }
+
+  async function projectNew() {
+    const tool = activeTool();
+    if (!confirmDiscard('Discard unsaved changes in this workspace and start a new project?')) return;
+    const { res, data } = await postJson('/api/projects/new', { kind: tool });
+    if (!res || !res.ok) {
+      toast(data && data.detail ? data.detail : 'New projects are available in the desktop app.');
+      return;
+    }
+    projectInfo[tool] = { name: defaultProjectName(tool), path: null };
+    projectDirty[tool] = false;
+    saveProjects();
+    toast('New project started');
+    reloadTool(tool);
+  }
+
+  async function projectOpen() {
+    if (!confirmDiscard('Opening another project replaces the cached workspace. Discard unsaved changes?')) return;
+    const { res, data } = await postJson('/api/projects/open', {});
+    if (!res || !res.ok) {
+      toast(data && data.detail ? data.detail : 'Open Project is available in the desktop app.');
+      return;
+    }
+    if (!data || !data.opened || !data.project) return;
+    const info = data.project;
+    projectInfo[info.kind] = { name: info.name, path: info.path };
+    projectDirty[info.kind] = false;
+    saveProjects();
+    toast(`Opened project: ${info.name}`);
+    reloadTool(info.kind);
+  }
+
+  async function projectSave(saveAs) {
+    const tool = activeTool();
+    const info = projectInfo[tool] || PROJECT_DEFAULTS[tool];
+    const body = { kind: tool, name: info.name };
+    if (!saveAs && info.path) body.path = info.path;
+    const { res, data } = await postJson('/api/projects/save', body);
+    if (!res || !res.ok) {
+      toast(data && data.detail ? data.detail : 'Save Project is available in the desktop app.');
+      return;
+    }
+    if (!data || data.cancelled) {
+      toast('Save cancelled.');
+      return;
+    }
+    if (data.saved && data.project) {
+      projectInfo[tool] = { name: data.project.name, path: data.project.path };
+      projectDirty[tool] = false;
+      saveProjects();
+      updateProjectChip();
+      toast(`Saved project: ${data.project.path}`);
+    }
+  }
+
+  async function exportPbrNative() {
+    const link = document.getElementById('download-zip');
+    if (!link) return false;
+    const href = link.getAttribute('href') || '';
+    const m = href.match(/\/api\/jobs\/([^/]+)\/download/);
+    if (!m) { toast('Generate a material first.'); return true; }
+    const { res, data, error } = await postJson('/api/export/pbr', { job_id: decodeURIComponent(m[1]) });
+    if (!res) { toast(error ? String(error) : 'Export failed.'); return true; }
+    if (res.status === 404 || res.status === 405 || res.status === 501) return false;
+    if (!res.ok) { toast(data && data.detail ? data.detail : `Export failed (HTTP ${res.status}).`); return true; }
+    if (data && data.saved) toast(`Exported: ${data.path}`);
+    else if (data && data.cancelled) toast('Export cancelled.');
+    return true;
+  }
+
+  async function exportBgNative(kind, link) {
+    if (!link) return false;
+    const href = link.getAttribute('href') || '';
+    const m = href.match(/\/api\/bg\/results\/([^/]+)\/download/);
+    if (!m) { toast('Remove a background first.'); return true; }
+    let erode = 0; let feather = 0;
+    try {
+      const url = new URL(href, location.origin);
+      erode = Number(url.searchParams.get('erode') || 0) || 0;
+      feather = Number(url.searchParams.get('feather') || 0) || 0;
+    } catch (_) { /* defaults */ }
+    const { res, data, error } = await postJson('/api/export/bg', {
+      result_id: decodeURIComponent(m[1]), kind, erode, feather,
+    });
+    if (!res) { toast(error ? String(error) : 'Export failed.'); return true; }
+    if (res.status === 404 || res.status === 405 || res.status === 501) return false;
+    if (!res.ok) { toast(data && data.detail ? data.detail : `Export failed (HTTP ${res.status}).`); return true; }
+    if (data && data.saved) toast(`Exported: ${data.path}`);
+    else if (data && data.cancelled) toast('Export cancelled.');
+    return true;
+  }
+
+  async function exportSelected() {
+    const tool = activeTool();
+    if (tool === 'pbr') {
+      const handled = await exportPbrNative();
+      if (!handled) { const link = document.getElementById('download-zip'); if (link) link.click(); }
+    } else {
+      const link = document.getElementById('bg-download-zip');
+      const handled = await exportBgNative('zip', link);
+      if (!handled && link) link.click();
+    }
   }
 
   function isTyping(target) {
@@ -207,17 +423,15 @@
     const sep = root && root.includes('/') && !root.includes('\\') ? '/' : '\\';
     const path = root ? `${String(root).replace(/[\\/]+$/, '')}${sep}${id}` : `${isBg ? 'bg_outputs' : 'outputs'}${sep}${id}`;
     const ok = await copyText(path);
-    toast(ok ? `Copied folder path: ${path}` : `Folder: ${path}`);
+    toast(ok ? `Copied cache folder path: ${path}` : `Cache folder: ${path}`);
   }
 
   function triggerDownload() {
-    const id = activeTool() === 'pbr' ? 'download-zip' : 'bg-download-zip';
-    const link = document.getElementById(id);
     if (!hasDownloadSelection()) {
-      toast('Nothing to download yet.');
+      toast('Nothing to export yet.');
       return;
     }
-    link.click();
+    exportSelected();
   }
 
   function triggerPrimary() {
@@ -257,6 +471,11 @@
     switch (command) {
       case 'file.download': triggerDownload(); break;
       case 'file.copy-folder': await copyFolderPath(); break;
+      case 'project.new': await projectNew(); break;
+      case 'project.open': await projectOpen(); break;
+      case 'project.save': await projectSave(false); break;
+      case 'project.save-as': await projectSave(true); break;
+      case 'file.export': triggerDownload(); break;
       case 'file.refresh': refreshHistory(); break;
       case 'view.toggle-left':
         prefs.leftHidden = !prefs.leftHidden; savePrefs(); applyPrefs();
@@ -520,7 +739,7 @@
   function initStatusBar() {
     const app = document.getElementById('app');
     if (app) {
-      const observer = new MutationObserver(scheduleJobStatus);
+      const observer = new MutationObserver(() => { scheduleJobStatus(); watchDirty(); });
       observer.observe(app, {
         subtree: true, childList: true, characterData: true,
         attributes: true, attributeFilter: ['hidden', 'style', 'class'],
@@ -529,8 +748,30 @@
     const tabPbr = document.getElementById('tab-pbr');
     const tabBg = document.getElementById('tab-bg');
     for (const tab of [tabPbr, tabBg]) {
-      if (tab) tab.addEventListener('click', () => { cachedHealth = null; setTimeout(refreshStatusBar, 100); });
+      if (tab) tab.addEventListener('click', () => {
+        cachedHealth = null;
+        setTimeout(() => { refreshStatusBar(); updateProjectChip(); }, 100);
+      });
     }
+    setTimeout(() => {
+      const results = document.getElementById('results');
+      const bgView = document.getElementById('bg-result-view');
+      const progress = document.getElementById('progress-panel');
+      const bgWorking = document.getElementById('bg-working');
+      prevResultsHidden = results ? results.hidden : true;
+      prevBgViewHidden = bgView ? bgView.hidden : true;
+      prevProgressHidden = progress ? progress.hidden : true;
+      prevBgWorkingHidden = bgWorking ? bgWorking.hidden : true;
+      dirtyWatcherReady = true;
+    }, 2200);
+    document.addEventListener('studio:dirty', (event) => {
+      markDirty((event.detail && event.detail.kind) || activeTool());
+    });
+    document.addEventListener('studio:project-saved', () => {
+      projectDirty[activeTool()] = false;
+      updateProjectChip();
+    });
+    updateProjectChip();
     refreshStatusBar();
   }
 
@@ -547,10 +788,24 @@
         triggerPrimary();
         return;
       }
-      if (isTyping(event.target)) return;
       const modalOpen = !!document.querySelector('dialog[open]');
       if (modalOpen) return;
-      if (ctrl && !event.shiftKey && !event.altKey && key === 's') {
+      if (ctrl && !event.altKey && key === 's') {
+        event.preventDefault();
+        projectSave(!!event.shiftKey);
+        return;
+      }
+      if (ctrl && !event.altKey && key === 'n') {
+        event.preventDefault();
+        projectNew();
+        return;
+      }
+      if (ctrl && !event.altKey && key === 'o') {
+        event.preventDefault();
+        projectOpen();
+        return;
+      }
+      if (ctrl && !event.altKey && key === 'e') {
         event.preventDefault();
         triggerDownload();
         return;
@@ -565,6 +820,7 @@
         runCommand('view.reset-layout');
         return;
       }
+      if (isTyping(event.target)) return;
       if (ctrl || event.altKey) return;
       if (event.key === '?') { event.preventDefault(); openShortcuts(); return; }
       if (key === '1') { runCommand('tool.pbr'); return; }
@@ -574,6 +830,30 @@
       if (key === 't') { toggleTiling(); return; }
       if (event.key === 'F5') { event.preventDefault(); refreshHistory(); }
     });
+  }
+
+  function initNativeExport() {
+    document.addEventListener('click', async (event) => {
+      const link = event.target.closest('[data-export]');
+      if (!link) return;
+      if (exportFallback) { exportFallback = false; return; }
+      const href = link.getAttribute('href') || '';
+      if (!href || href === '#') {
+        event.preventDefault();
+        toast('Nothing to export yet.');
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const kind = link.dataset.export || '';
+      let handled;
+      if (kind === 'pbr') handled = await exportPbrNative();
+      else handled = await exportBgNative(kind.replace(/^bg-/, ''), link);
+      if (!handled) {
+        exportFallback = true;
+        link.click();
+      }
+    }, true);
   }
 
   function initDialogs() {
@@ -594,7 +874,9 @@
     initCollapsiblePanels();
     initStatusBar();
     initShortcuts();
+    initNativeExport();
     initDialogs();
+    updateProjectChip();
   }
 
   if (document.readyState === 'loading') {

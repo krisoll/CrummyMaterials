@@ -39,6 +39,7 @@ use crate::palette::{
     RgbColor, MAX_PALETTE_BYTES, PATTERNS,
 };
 use crate::postprocess::basecolor_seam;
+use crate::projects;
 use crate::worker::{addon_zip_bytes, Worker};
 
 // Embedded frontend assets (the browser UI is plain HTML/CSS/JS: no Node build).
@@ -67,6 +68,15 @@ type ApiResult<T> = Result<T, Response>;
 
 impl AppState {
     pub async fn new(paths: crate::config::Paths) -> Self {
+        // Ephemeral session cache: always start from a clean slate so nothing
+        // generated in a previous run survives unless the user saved it.
+        let _ = fs::create_dir_all(&paths.cache_root);
+        if paths.output_is_cache {
+            let _ = crate::projects::clear_directory(&paths.output_dir);
+        }
+        if paths.bg_output_is_cache {
+            let _ = crate::projects::clear_directory(&paths.bg_output_dir);
+        }
         let _ = fs::create_dir_all(&paths.output_dir);
         let _ = fs::create_dir_all(&paths.bg_output_dir);
         let jobs = JobStore::load(paths.output_dir.clone());
@@ -495,6 +505,7 @@ async fn health(State(state): State<AppState>) -> Response {
         "busy": busy,
         "output_dir": state.inner.paths.output_dir,
         "bg_output_dir": state.inner.paths.bg_output_dir,
+        "session_cache": state.inner.paths.output_is_cache,
         "blender_addon": {
             "version": ADDON_VERSION,
             "url": "/api/blender/addon.zip",
@@ -1578,6 +1589,339 @@ async fn bg_palette_apply_inner(
 }
 
 // ---------------------------------------------------------------------------
+// Native export / save dialogs and workspace projects (.crummy)
+// ---------------------------------------------------------------------------
+
+fn path_from_body(body: &Value) -> Option<PathBuf> {
+    body.get("path")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+fn save_dialog_failed(message: impl Into<String>) -> Response {
+    api_error(StatusCode::INTERNAL_SERVER_ERROR, message)
+}
+
+async fn export_pbr(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match export_pbr_inner(state, &body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn export_pbr_inner(state: AppState, body: &Value) -> ApiResult<Response> {
+    let job_id = body
+        .get("job_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, "Missing job_id."))?;
+    let job = state
+        .inner
+        .jobs
+        .get(job_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Job not found."))?;
+    if job.status != "complete" {
+        return Err(api_error(StatusCode::CONFLICT, "Job is not complete."));
+    }
+    let zip_path = state
+        .inner
+        .jobs
+        .build_download(job_id)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let default_name = zip_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "material.zip".to_string());
+    let dest = match path_from_body(body) {
+        Some(path) => path,
+        None => {
+            let d = default_name.clone();
+            tokio::task::spawn_blocking(move || {
+                projects::pick_save_path("Export material", &d, "ZIP archive", &["zip"])
+            })
+            .await
+            .map_err(|e| save_dialog_failed(e.to_string()))?
+            .ok_or_else(|| json_ok(json!({"saved": false, "cancelled": true})))?
+        }
+    };
+    let src = zip_path.clone();
+    let dst = dest.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if let Some(parent) = dst.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+        }
+        fs::copy(&src, &dst).map(|_| ()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| save_dialog_failed(e.to_string()))?
+    .map_err(|e| save_dialog_failed(e))?;
+    Ok(json_ok(json!({
+        "saved": true,
+        "cancelled": false,
+        "path": dest.to_string_lossy(),
+        "filename": dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(default_name),
+    })))
+}
+
+async fn export_bg(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match export_bg_inner(state, &body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn export_bg_inner(state: AppState, body: &Value) -> ApiResult<Response> {
+    let result_id = body
+        .get("result_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, "Missing result_id."))?;
+    let kind = body
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .unwrap_or("cutout");
+    let erode = body.get("erode").and_then(|v| v.as_i64()).unwrap_or(0);
+    let feather = body.get("feather").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let (bytes, default_name, title, filter_name, exts): (Vec<u8>, String, &str, &str, &[&str]) =
+        match kind {
+            "cutout" => {
+                let (bytes, meta) = state
+                    .inner
+                    .bg
+                    .cutout_png(result_id, erode, feather)
+                    .map_err(|e| bg_error_to_response(e, false))?;
+                (
+                    bytes,
+                    cutout_filename(Some(&meta.filename)),
+                    "Export cutout",
+                    "PNG image",
+                    &["png"],
+                )
+            }
+            "mask" => {
+                let (bytes, meta) = state
+                    .inner
+                    .bg
+                    .mask_png(result_id, erode, feather)
+                    .map_err(|e| bg_error_to_response(e, false))?;
+                (
+                    bytes,
+                    mask_filename(Some(&meta.filename)),
+                    "Export mask",
+                    "PNG image",
+                    &["png"],
+                )
+            }
+            "zip" => {
+                let (bytes, meta, _) = state
+                    .inner
+                    .bg
+                    .archive_zip(result_id, erode, feather)
+                    .map_err(|e| bg_error_to_response(e, false))?;
+                (
+                    bytes,
+                    zip_filename(Some(&meta.filename)),
+                    "Export cutout archive",
+                    "ZIP archive",
+                    &["zip"],
+                )
+            }
+            _ => {
+                return Err(api_error(
+                    StatusCode::BAD_REQUEST,
+                    "kind must be cutout, mask or zip.",
+                ))
+            }
+        };
+    let dest = match path_from_body(body) {
+        Some(path) => path,
+        None => {
+            let d = default_name.clone();
+            tokio::task::spawn_blocking(move || {
+                projects::pick_save_path(title, &d, filter_name, exts)
+            })
+            .await
+            .map_err(|e| save_dialog_failed(e.to_string()))?
+            .ok_or_else(|| json_ok(json!({"saved": false, "cancelled": true})))?
+        }
+    };
+    let dst = dest.clone();
+    tokio::task::spawn_blocking(move || projects::write_bytes_atomic(&dst, &bytes))
+        .await
+        .map_err(|e| save_dialog_failed(e.to_string()))?
+        .map_err(|e| save_dialog_failed(e))?;
+    Ok(json_ok(json!({
+        "saved": true,
+        "cancelled": false,
+        "path": dest.to_string_lossy(),
+        "filename": dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(default_name),
+    })))
+}
+
+fn project_busy_error() -> Response {
+    api_error(
+        StatusCode::CONFLICT,
+        "Wait for the current generation job to finish before changing projects.",
+    )
+}
+
+fn project_kind(body: &Value) -> ApiResult<String> {
+    let kind = body.get("kind").and_then(|v| v.as_str()).unwrap_or("pbr");
+    if kind != "pbr" && kind != "bg" {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "Project kind must be 'pbr' or 'bg'.",
+        ));
+    }
+    Ok(kind.to_string())
+}
+
+async fn project_save(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match project_save_inner(state, &body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn project_save_inner(state: AppState, body: &Value) -> ApiResult<Response> {
+    if state.inner.jobs.any_busy() {
+        return Err(project_busy_error());
+    }
+    let kind = project_kind(body)?;
+    let default_title = body
+        .get("default_name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(if kind == "bg" {
+            "cutout-project"
+        } else {
+            "material-project"
+        });
+    let proposed = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let dest = match path_from_body(body) {
+        Some(path) => {
+            if path.extension().is_none() {
+                path.with_extension("crummy")
+            } else {
+                path
+            }
+        }
+        None => {
+            let default_file = format!(
+                "{}.crummy",
+                crate::config::slugify(proposed.as_deref().unwrap_or(default_title), "project")
+            );
+            let d = default_file.clone();
+            tokio::task::spawn_blocking(move || {
+                projects::pick_save_path(
+                    "Save CrummyMaterials project",
+                    &d,
+                    "CrummyMaterials project",
+                    &["crummy"],
+                )
+            })
+            .await
+            .map_err(|e| save_dialog_failed(e.to_string()))?
+            .ok_or_else(|| json_ok(json!({"saved": false, "cancelled": true})))?
+        }
+    };
+    let name = dest
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .or(proposed)
+        .unwrap_or_else(|| default_title.to_string());
+    let paths = state.inner.paths.clone();
+    let kind2 = kind.clone();
+    let name2 = name.clone();
+    let dst = dest.clone();
+    tokio::task::spawn_blocking(move || {
+        projects::save_project_archive(&paths, &kind2, &name2, &dst)
+    })
+    .await
+    .map_err(|e| save_dialog_failed(e.to_string()))?
+    .map_err(|e| save_dialog_failed(e))?;
+    Ok(json_ok(json!({
+        "saved": true,
+        "cancelled": false,
+        "project": {
+            "kind": kind,
+            "name": name,
+            "path": dest.to_string_lossy(),
+        }
+    })))
+}
+
+async fn project_open(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match project_open_inner(state, &body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn project_open_inner(state: AppState, body: &Value) -> ApiResult<Response> {
+    if state.inner.jobs.any_busy() {
+        return Err(project_busy_error());
+    }
+    let source = match path_from_body(body) {
+        Some(path) => path,
+        None => tokio::task::spawn_blocking(projects::pick_open_project)
+            .await
+            .map_err(|e| save_dialog_failed(e.to_string()))?
+            .ok_or_else(|| json_ok(json!({"opened": false, "cancelled": true})))?,
+    };
+    let paths = state.inner.paths.clone();
+    let src = source.clone();
+    let (kind, name) =
+        tokio::task::spawn_blocking(move || projects::read_project_archive(&paths, &src))
+            .await
+            .map_err(|e| save_dialog_failed(e.to_string()))?
+            .map_err(|e| api_error(StatusCode::BAD_REQUEST, e))?;
+    if kind == "pbr" {
+        state.inner.jobs.reload();
+    }
+    Ok(json_ok(json!({
+        "opened": true,
+        "cancelled": false,
+        "project": {
+            "kind": kind,
+            "name": name,
+            "path": source.to_string_lossy(),
+        }
+    })))
+}
+
+async fn project_new(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match project_new_inner(state, &body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn project_new_inner(state: AppState, body: &Value) -> ApiResult<Response> {
+    if state.inner.jobs.any_busy() {
+        return Err(project_busy_error());
+    }
+    let kind = project_kind(body)?;
+    let paths = state.inner.paths.clone();
+    let kind2 = kind.clone();
+    tokio::task::spawn_blocking(move || projects::reset_workspace_cache(&paths, &kind2))
+        .await
+        .map_err(|e| save_dialog_failed(e.to_string()))?
+        .map_err(|e| save_dialog_failed(e))?;
+    if kind == "pbr" {
+        state.inner.jobs.reload();
+    }
+    Ok(json_ok(json!({"ok": true, "kind": kind})))
+}
+
+// ---------------------------------------------------------------------------
 // Blender add-on
 // ---------------------------------------------------------------------------
 
@@ -1629,6 +1973,11 @@ pub fn router(state: AppState) -> Router {
             post(bg_palette_preview),
         )
         .route("/api/blender/addon.zip", get(blender_addon_download))
+        .route("/api/export/pbr", post(export_pbr))
+        .route("/api/export/bg", post(export_bg))
+        .route("/api/projects/save", post(project_save))
+        .route("/api/projects/open", post(project_open))
+        .route("/api/projects/new", post(project_new))
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(36 * 1024 * 1024))
         .layer(middleware::from_fn(no_store))
@@ -1654,16 +2003,20 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-/// Serve the API on an existing listener until Ctrl+C.
+/// Serve the API on an existing listener until Ctrl+C. Ephemeral session
+/// cache is cleared when the server exits.
 pub async fn serve_listener(
     listener: TcpListener,
     paths: crate::config::Paths,
 ) -> Result<(), String> {
+    let cleanup_paths = paths.clone();
     let state = AppState::new(paths).await;
-    axum::serve(listener, router(state))
+    let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    projects::cleanup_cache(&cleanup_paths);
+    result
 }
 
 /// CLI entry point: bind a fixed port, optionally open the default browser.
@@ -1680,6 +2033,7 @@ pub async fn run_cli(
     if !open_browser {
         return serve_listener(listener, paths).await;
     }
+    let cleanup_paths = paths.clone();
     let state = AppState::new(paths).await;
     let url = format!("http://127.0.0.1:{actual_port}/");
     println!("Starting CrummyMaterials at http://127.0.0.1:{actual_port} (Ctrl+C to stop)");
@@ -1689,8 +2043,14 @@ pub async fn run_cli(
             .args(["/C", "start", "", &url])
             .spawn();
     }
-    axum::serve(listener, router(state))
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    }
+    let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    projects::cleanup_cache(&cleanup_paths);
+    result
 }

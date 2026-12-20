@@ -198,6 +198,51 @@ body {
   height: 6px;
 }
 
+.project-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 23px;
+  max-width: 230px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.project-chip .project-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--good);
+  opacity: 0.75;
+}
+
+.project-chip .project-dot.dirty {
+  background: var(--accent-2);
+  opacity: 1;
+}
+
+.project-chip .project-kind {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font: 600 8.5px var(--mono);
+  letter-spacing: 0.06em;
+}
+
+.project-chip #project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* -------------------------------------------------------------- rail / shell */
 
 .studio-shell {
@@ -1423,6 +1468,10 @@ body.filmstrip-hidden #results .candidate-grid {
 }
 
 @media (max-width: 560px) {
+  .project-chip {
+    max-width: 130px;
+  }
+
   .shortcut-grid {
     grid-template-columns: 1fr;
     gap: 14px;

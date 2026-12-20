@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.13.0)
+## Rust + Tauri app (0.14.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -33,16 +33,17 @@ reference (CIELAB nearest-two lookup, Bayer 4/8, dots, deterministic noise,
 scale, strength and seamless phase selection). The Rust server also passes
 pixel-parity checks for Background Remover mask erosion and palette reduction.
 
-### Studio interface (0.13.0)
+### Studio interface (0.14.0)
 
 The web/Tauri UI is laid out like a desktop studio workbench, still with the
 CrummyMaterials orange/teal/blue identity and no frontend build step:
 
-- **Menu bar** ? `File` (download selected ZIP, copy the selected job/cutout
-  folder path, refresh history), `View` (toggle settings dock, inspector dock
-  or candidate filmstrip, toggle 3 x 3 tiling, reset layout), `Tools` (switch
-  tool, download the Blender add-on), `Help` (keyboard shortcuts, model card,
-  GitHub repository).
+- **Menu bar** ? `File` (New/Open/Save/Save As project, export the selected
+  material, copy the cache folder path, refresh history), `View` (toggle
+  settings dock, inspector dock or candidate filmstrip, toggle 3 x 3 tiling,
+  reset layout), `Tools` (switch tool, download the Blender add-on), `Help`
+  (keyboard shortcuts, model card, GitHub repository). A project chip shows
+  the active workspace project and whether it has unsaved changes.
 - **Tool rail** ? Texture Generator and Background Remover as a vertical rail
   on the left.
 - **Resizable docks** ? Settings on the left, viewport and candidate filmstrip
@@ -56,15 +57,77 @@ CrummyMaterials orange/teal/blue identity and no frontend build step:
 - **Status bar** ? active model state, GPU/VRAM, job progress, server port and
   app version.
 - **Keyboard shortcuts** ? `1` / `2` switch tools, `Ctrl+Enter` runs the
-  primary action, `Ctrl+S` downloads the selected ZIP, `Ctrl+Shift+C` copies
-  the selected job folder path, `T` toggles 3 x 3 tiling, `F5` refreshes
-  history, `[` / `]` toggle the settings/inspector docks, `Ctrl+0` resets the
-  layout, `?` opens the shortcut reference and `Esc` closes menus/dialogs.
-  Shortcuts are ignored while typing in a field (except `Ctrl+Enter` and
-  `Ctrl+S`).
+  primary action, `Ctrl+N` / `Ctrl+O` create/open a project, `Ctrl+S` saves the
+  project, `Ctrl+Shift+S` saves as, `Ctrl+E` exports the selected material,
+  `Ctrl+Shift+C` copies the selected cache folder path, `T` toggles 3 x 3
+  tiling, `F5` refreshes history, `[` / `]` toggle the settings/inspector
+  docks, `Ctrl+0` resets the layout, `?` opens the shortcut reference and
+  `Esc` closes menus/dialogs. Shortcuts are ignored while typing in a field
+  (except `Ctrl+Enter`, the project save/open shortcuts and `Ctrl+E`).
 - The layout lives in `app/static/index.html`, `studio.css` and `layout.js`
   next to the existing `app.js` / `bg.js`; the Rust server embeds the new
   assets, and the Python reference server serves them from the same folder.
+
+### Projects, exports and temporary cache (0.14.0)
+
+Generated textures and cutouts are temporary session data by default. The Rust
+server writes them to `%LOCALAPPDATA%\CrummyMaterialsData\cache\outputs` and
+`...\cache\bg_outputs` (or `~/.local/share/CrummyMaterialsData/cache/...` on
+Linux) and clears those folders when the app starts and exits. Nothing is kept
+after closing the app unless you explicitly save or export it.
+
+- **Projects** ? each workspace is a project. `File > Save Project` / `Save
+  Project As...` opens a native Save dialog and writes a portable `.crummy`
+  project file (a ZIP containing `project.json`, the generated maps or cutouts,
+  `.source` base-color backups and BG metadata). `File > Open Project...` loads
+  any `.crummy` file into its matching workspace, replacing that workspace's
+  temporary cache. `File > New Project` clears the active workspace cache. The
+  project chip in the menu bar shows the project name and an amber dot for
+  unsaved changes; each workspace keeps its own project.
+- **Exports** ? the result buttons are now export actions that open a native
+  Save dialog: **Export material** saves the generated material ZIP; **Export
+  cutout**, **Export mask** and **Export ZIP** save the Background Remover
+  outputs (with current edge/palette values). Exports are copies written where
+  you choose; the temporary cache is still cleared on exit.
+- **Blender add-on** ? the loader continues to read the live session through
+  `/api/jobs` and `/api/bg/results`, so it sees the materials and cutouts while
+  the app is open. Save the project/export if you want to keep them afterward.
+- **Native dialogs** ? use the Rust/Tauri desktop app (or `crummy-server` on a
+  desktop session). In a browser pointing at the Python reference server, the
+  export buttons fall back to normal browser downloads and project commands
+  report that they need the desktop app.
+- **Legacy overrides** ? `CRUMMY_OUTPUT_DIR` / `CRUMMY_BG_OUTPUT_DIR` remain
+  explicit persistent overrides for tests or reference setups; when set, those
+  folders are not treated as cache and are never auto-cleared.
+
+### Linux support
+
+The Rust server and Tauri shell build and run on Linux as well as Windows.
+
+```bash
+# Debian/Ubuntu build and runtime packages for the Tauri desktop shell
+sudo apt-get update
+sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+  build-essential curl wget file libxdo-dev libssl-dev
+
+cargo test -p crummy-server
+cargo run -p crummy-server -- --port 8765 --no-open     # headless server
+cargo build -p crummy-materials                        # desktop window
+# or build packages (Debian .deb, RPM, AppImage, depending on host tools)
+cargo install tauri-cli --version "^2" --locked
+cargo tauri build
+```
+
+- Tagged releases (`v*`) publish Windows installers and a Linux `.deb` package
+  from `.github/workflows/release.yml`.
+- On first run the Linux desktop app provisions `uv`, Python 3.10, PyTorch
+  (CUDA 12.4 wheels) and `requirements.txt` under
+  `~/.local/share/CrummyMaterialsData/worker-venv`; `curl` or `wget`, `tar` and
+  a desktop portal (for native save/open dialogs, e.g. `xdg-desktop-portal`)
+  should be available. The generation model and RMBG-2.0 weights are downloaded
+  from Hugging Face on first use, exactly as on Windows.
+- Linux GPU inference requires an NVIDIA GPU with a working CUDA 12.4 driver;
+  the CPU fallback is selected automatically when CUDA is unavailable.
 
 ### Run from the checkout
 
@@ -94,7 +157,7 @@ cargo tauri build
 ```
 
 Installers are written to `target\release\bundle\` (NSIS `*-setup.exe` and
-MSI). Pushing a tag such as `v0.13.0` runs
+MSI). Pushing a tag such as `v0.14.0` runs
 `.github/workflows/release.yml`, which runs the Rust tests, builds the
 installers on Windows, and publishes them to
 [GitHub Releases](https://github.com/krisoll/CrummyMaterials/releases). Updates
@@ -123,7 +186,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.13.0 Rust app
+### Known gaps in the 0.14.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -804,7 +867,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.13.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.14.0.zip
 ```
 
 ## Notes and limitations

@@ -43,6 +43,23 @@ def test_studio_shell_structure():
     assert index.index('id="bg-right-dock"') < index.index('id="bg-history"')
     assert index.index('id="bg-right-dock"') < index.index('id="bg-model-panel"')
     assert index.index("/static/perspective.js") < index.index("/static/app.js") < index.index("/static/bg.js") < index.index("/static/layout.js")
+    for token in (
+        'id="project-chip"',
+        'id="project-name"',
+        'data-command="project.new"',
+        'data-command="project.open"',
+        'data-command="project.save"',
+        'data-command="project.save-as"',
+        'data-export="pbr"',
+        'data-export="bg-cutout"',
+        'data-export="bg-mask"',
+        'data-export="bg-zip"',
+        "Export material",
+        "Export cutout",
+        "Export mask",
+        "Export ZIP",
+    ):
+        assert token in index, token
 
     ids = re.findall(r'\bid="([^"]+)"', index)
     duplicates = {key: count for key, count in Counter(ids).items() if count > 1}
@@ -67,6 +84,12 @@ def test_studio_layout_script_and_styles():
         "initShortcuts",
         "refreshStatusBar",
         "shortcuts-dialog",
+        "project.save",
+        "project.open",
+        "project.new",
+        "exportPbrNative",
+        "exportBgNative",
+        "studio:dirty",
     ):
         assert token in layout, token
     assert "localStorage" in layout
@@ -93,8 +116,18 @@ def test_studio_layout_script_and_styles():
 
 def test_rust_server_embeds_studio_assets_and_paths():
     app_rs = (ROOT / "crates" / "crummy-server" / "src" / "app.rs").read_text(encoding="utf-8")
-    for token in ('"studio.css"', '"layout.js"', "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"'):
+    for token in ("studio.css", "layout.js", "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"', '"/api/export/pbr"', '"/api/export/bg"', '"/api/projects/save"', '"/api/projects/open"', '"/api/projects/new"'):
         assert token in app_rs, token
+    projects_rs = (ROOT / "crates" / "crummy-server" / "src" / "projects.rs").read_text(encoding="utf-8")
+    for token in ("cleanup_cache", ".crummy", "save_project_archive", "read_project_archive", "rfd::FileDialog"):
+        assert token in projects_rs, token
+    worker_rs = (ROOT / "crates" / "crummy-server" / "src" / "worker.rs").read_text(encoding="utf-8")
+    for token in ("uv-x86_64-unknown-linux-gnu.tar.gz", "xdg", "wget"):
+        if token == "xdg":
+            continue
+        assert token in worker_rs, token
+    tauri_rs = (ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+    assert "RunEvent::Exit" in tauri_rs and "cleanup_cache" in tauri_rs
     main_py = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert '"output_dir": str(OUTPUT_DIR)' in main_py
     assert '"bg_output_dir": str(BG_OUTPUT_DIR)' in main_py

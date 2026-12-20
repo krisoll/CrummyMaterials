@@ -173,16 +173,24 @@ pub struct Paths {
     pub project_root: Option<PathBuf>,
     /// Per-user application data (worker extraction, managed environments, logs).
     pub app_data: PathBuf,
+    /// Ephemeral session cache cleared when the app closes/starts. Generated
+    /// materials and cutouts live here until the user saves a project/export.
+    pub cache_root: PathBuf,
     pub model_dir: PathBuf,
     pub bg_model_dir: PathBuf,
     pub output_dir: PathBuf,
     pub bg_output_dir: PathBuf,
+    /// True when output_dir/bg_output_dir are the ephemeral cache directories
+    /// (i.e. not the legacy CRUMMY_OUTPUT_DIR/CRUMMY_BG_OUTPUT_DIR overrides).
+    pub output_is_cache: bool,
+    pub bg_output_is_cache: bool,
 }
 
 impl Paths {
     pub fn discover() -> Self {
         let project_root = detect_project_root();
         let app_data = env_path("CRUMMY_APP_DATA").unwrap_or_else(local_app_data);
+        let cache_root = env_path("CRUMMY_CACHE_DIR").unwrap_or_else(|| app_data.join("cache"));
         let data_base = env_path("CRUMMY_DATA_DIR").unwrap_or_else(|| {
             if let Some(root) = &project_root {
                 root.clone()
@@ -194,16 +202,26 @@ impl Paths {
             .unwrap_or_else(|| data_base.join("models").join("StableMaterials"));
         let bg_model_dir = env_path("CRUMMY_BG_MODEL_DIR")
             .unwrap_or_else(|| data_base.join("models").join("bg-removal").join("RMBG-2.0"));
-        let output_dir = env_path("CRUMMY_OUTPUT_DIR").unwrap_or_else(|| data_base.join("outputs"));
-        let bg_output_dir =
-            env_path("CRUMMY_BG_OUTPUT_DIR").unwrap_or_else(|| data_base.join("bg_outputs"));
+        // Session outputs are ephemeral cache by default. The legacy env vars
+        // remain explicit persistent overrides for tests/reference setups.
+        let (output_dir, output_is_cache) = match env_path("CRUMMY_OUTPUT_DIR") {
+            Some(dir) => (dir, false),
+            None => (cache_root.join("outputs"), true),
+        };
+        let (bg_output_dir, bg_output_is_cache) = match env_path("CRUMMY_BG_OUTPUT_DIR") {
+            Some(dir) => (dir, false),
+            None => (cache_root.join("bg_outputs"), true),
+        };
         Self {
             project_root,
             app_data,
+            cache_root,
             model_dir,
             bg_model_dir,
             output_dir,
             bg_output_dir,
+            output_is_cache,
+            bg_output_is_cache,
         }
     }
 }

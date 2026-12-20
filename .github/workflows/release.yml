@@ -9,12 +9,26 @@ permissions:
   contents: write
 
 jobs:
-  windows-installer:
-    runs-on: windows-latest
+  build-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: ubuntu-22.04
+            args: "--bundles deb"
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Run Rust server tests
         run: cargo test -p crummy-server --locked
@@ -30,12 +44,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "CrummyMaterials ${{ github.ref_name }}"
           releaseBody: |
-            Windows installers for CrummyMaterials ${{ github.ref_name }}.
+            CrummyMaterials ${{ github.ref_name }} - Windows installers and Linux .deb package.
 
-            The installer contains the native Tauri window and the Rust server (API, jobs, palette reduction, Background Remover store, Blender add-on packaging). Model weights are not bundled: the Python GPU worker environment and pinned StableMaterials / RMBG-2.0 snapshots are provisioned locally on first use, matching the licenses of the upstream models.
+            The app contains the native Tauri window and the Rust server (API, jobs, palette reduction, Background Remover store, project/export handling, Blender add-on packaging). Model weights are not bundled: the Python GPU worker environment and pinned StableMaterials / RMBG-2.0 snapshots are provisioned locally on first use, matching the licenses of the upstream models.
 
             See the README for setup and the portable `crummy-server` command.
           releaseDraft: false
           prerelease: false
           projectPath: "."
           tauriScript: "cargo tauri"
+          args: ${{ matrix.args }}

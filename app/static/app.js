@@ -1540,6 +1540,7 @@
       if (!state.job || state.job.id !== jobId) return;
       state.job = data;
       state.paletteBusy = false;
+      document.dispatchEvent(new CustomEvent('studio:dirty'));
       if (!data.candidates || state.selectedIndex >= data.candidates.length) state.selectedIndex = 0;
       renderCandidateGrid();
       renderDetail();
@@ -1576,6 +1577,7 @@
       if (!state.job || state.job.id !== jobId) return;
       state.job = data;
       state.paletteBusy = false;
+      document.dispatchEvent(new CustomEvent('studio:dirty'));
       renderCandidateGrid();
       renderDetail();
       refreshHistory();

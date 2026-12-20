@@ -533,6 +533,16 @@ impl JobStore {
         Ok(job)
     }
 
+    /// Re-read job history from disk (used after opening/creating a project).
+    pub fn reload(&self) {
+        let fresh = Self::load(self.output_dir.clone());
+        if let Ok(mut guard) = self.jobs.lock() {
+            if let Ok(map) = fresh.jobs.into_inner() {
+                *guard = map;
+            }
+        }
+    }
+
     pub fn get(&self, job_id: &str) -> Option<Job> {
         self.jobs.lock().ok()?.get(job_id).cloned()
     }

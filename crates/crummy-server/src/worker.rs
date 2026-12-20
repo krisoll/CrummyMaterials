@@ -229,7 +229,6 @@ async fn run_provision_tool(
     Ok(())
 }
 
-#[cfg(windows)]
 async fn run_provision(paths: &Paths) -> Result<(), String> {
     // 1. Materialize the embedded worker bundle (script, app modules, requirements).
     let worker_dir = extract_embedded_worker(&paths.app_data)?;
@@ -242,65 +241,109 @@ async fn run_provision(paths: &Paths) -> Result<(), String> {
     //    provision a standalone Python 3.10 when no system Python exists).
     let bin_dir = paths.app_data.join("bin");
     fs::create_dir_all(&bin_dir).map_err(|e| format!("create bin dir: {e}"))?;
+    #[cfg(windows)]
+    let (uv_name, archive_name, default_url, curl_program) = (
+        "uv.exe",
+        "uv.zip",
+        "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip",
+        "curl.exe",
+    );
+    #[cfg(not(windows))]
+    let (uv_name, archive_name, default_url, curl_program) = (
+        "uv",
+        "uv.tar.gz",
+        "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-gnu.tar.gz",
+        "curl",
+    );
     let uv = non_empty_env("CRUMMY_UV")
         .map(PathBuf::from)
-        .unwrap_or_else(|| bin_dir.join("uv.exe"));
+        .unwrap_or_else(|| bin_dir.join(uv_name));
     if !uv.is_file() {
         provision_log(paths, "Downloading uv (Python environment manager)...");
-        let zip_path = bin_dir.join("uv.zip");
-        let zip_str = zip_path.to_string_lossy().to_string();
-        let url = non_empty_env("CRUMMY_UV_URL")
-            .unwrap_or_else(|| "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip".to_string());
-        run_provision_tool(
+        let archive_path = bin_dir.join(archive_name);
+        let archive_str = archive_path.to_string_lossy().to_string();
+        let url = non_empty_env("CRUMMY_UV_URL").unwrap_or_else(|| default_url.to_string());
+        let dl = run_provision_tool(
             "uv download",
-            "curl.exe",
+            curl_program,
             &[
                 "-L".into(),
                 "--fail".into(),
                 "--silent".into(),
                 "--show-error".into(),
                 "-o".into(),
-                zip_str,
-                url,
-            ],
-            paths,
-        )
-        .await?;
-        // Windows 10+ ships bsdtar, which extracts zip archives.
-        let tar_ok = run_provision_tool(
-            "uv extract",
-            "tar.exe",
-            &[
-                "-xf".into(),
-                zip_path.to_string_lossy().to_string(),
-                "-C".into(),
-                bin_dir.to_string_lossy().to_string(),
+                archive_str.clone(),
+                url.clone(),
             ],
             paths,
         )
         .await;
-        if tar_ok.is_err() {
-            let ps = format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                zip_path.to_string_lossy().replace('\'', "''"),
-                bin_dir.to_string_lossy().replace('\'', "''")
-            );
+        if dl.is_err() && !cfg!(windows) {
+            run_provision_tool(
+                "uv download",
+                "wget",
+                &["-q".into(), "-O".into(), archive_str, url],
+                paths,
+            )
+            .await?;
+        } else {
+            dl?;
+        }
+
+        #[cfg(windows)]
+        {
+            // Windows 10+ ships bsdtar, which extracts zip archives.
+            let tar_ok = run_provision_tool(
+                "uv extract",
+                "tar.exe",
+                &[
+                    "-xf".into(),
+                    archive_path.to_string_lossy().to_string(),
+                    "-C".into(),
+                    bin_dir.to_string_lossy().to_string(),
+                ],
+                paths,
+            )
+            .await;
+            if tar_ok.is_err() {
+                let ps = format!(
+                    "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                    archive_path.to_string_lossy().replace('\'', "''"),
+                    bin_dir.to_string_lossy().replace('\'', "''")
+                );
+                run_provision_tool(
+                    "uv extract",
+                    "powershell.exe",
+                    &[
+                        "-NoProfile".into(),
+                        "-NonInteractive".into(),
+                        "-Command".into(),
+                        ps,
+                    ],
+                    paths,
+                )
+                .await?;
+            }
+        }
+        #[cfg(not(windows))]
+        {
             run_provision_tool(
                 "uv extract",
-                "powershell.exe",
+                "tar",
                 &[
-                    "-NoProfile".into(),
-                    "-NonInteractive".into(),
-                    "-Command".into(),
-                    ps,
+                    "-xzf".into(),
+                    archive_path.to_string_lossy().to_string(),
+                    "-C".into(),
+                    bin_dir.to_string_lossy().to_string(),
+                    "--strip-components=1".into(),
                 ],
                 paths,
             )
             .await?;
         }
-        let _ = fs::remove_file(&zip_path);
+        let _ = fs::remove_file(&archive_path);
         if !uv.is_file() {
-            return Err("uv download finished but uv.exe was not found.".to_string());
+            return Err(format!("uv download finished but {uv_name} was not found."));
         }
     }
 
@@ -364,11 +407,6 @@ async fn run_provision(paths: &Paths) -> Result<(), String> {
     .await?;
     provision_log(paths, "Worker environment ready; starting the GPU worker.");
     Ok(())
-}
-
-#[cfg(not(windows))]
-async fn run_provision(_paths: &Paths) -> Result<(), String> {
-    Err("Automatic worker provisioning is implemented for Windows. Set CRUMMY_PYTHON to a Python 3.10 environment with requirements.txt.".to_string())
 }
 
 type PendingSender = oneshot::Sender<Result<Value, String>>;
