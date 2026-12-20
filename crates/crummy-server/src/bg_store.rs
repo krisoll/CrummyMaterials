@@ -144,7 +144,10 @@ fn save_gray(path: &Path, image: &GrayImage) -> Result<(), BgError> {
 
 pub fn safe_stem(filename: Option<&str>) -> String {
     let raw = filename.unwrap_or("image");
-    let path = Path::new(raw);
+    // Uploads can arrive with either Windows or POSIX directory separators;
+    // strip any path prefix consistently on both platforms.
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let path = Path::new(base);
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
