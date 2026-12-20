@@ -168,6 +168,16 @@ pub fn basecolor_seam(image: &RgbImage) -> Value {
     let mut stats = seam_stats_rgb(image, 8);
     let ratio = stats["seam_ratio"].as_f64().unwrap_or(1.0);
     let ratio_low = stats["seam_ratio_low"].as_f64().unwrap_or(1.0);
-    stats["verdict"] = json!(seam_verdict(ratio, ratio_low));
+    let sx = stats["seam_x"].as_f64().unwrap_or(1.0);
+    let sy = stats["seam_y"].as_f64().unwrap_or(1.0);
+    // A relative ratio can look bad on an almost perfectly smooth tile where
+    // the interior neighbour difference is tiny. Treat an absolute wrap-edge
+    // difference below ~3/255 as good: it is not visible even when tiled.
+    let verdict = if sx <= 0.012 && sy <= 0.012 {
+        "good"
+    } else {
+        seam_verdict(ratio, ratio_low)
+    };
+    stats["verdict"] = json!(verdict);
     stats
 }

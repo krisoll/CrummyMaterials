@@ -302,6 +302,7 @@ pub fn resize_material_candidate(
     target: u32,
     native_size: u32,
     palette: Option<&(Vec<RgbColor>, String, i64, f64)>,
+    ao_strength: Option<f32>,
 ) -> Result<ResizeSummary, String> {
     ensure_native_base(cand_dir)?;
     let native = cand_dir.join(NATIVE_DIR);
@@ -346,7 +347,12 @@ pub fn resize_material_candidate(
 
     // AO from resampled normalized height + ORM
     let height_f32: Vec<f32> = height16.pixels().map(|p| p[0] as f32 / 65535.0).collect();
-    let ao_f32 = derive_ao(&height_f32, t as usize, t as usize, 0.75);
+    let ao_f32 = derive_ao(
+        &height_f32,
+        t as usize,
+        t as usize,
+        ao_strength.unwrap_or(0.75).clamp(0.0, 1.0),
+    );
     let ao: GrayImage = ImageBuffer::from_fn(t, t, |x, y| {
         Luma([(ao_f32[(y * t + x) as usize] * 255.0)
             .round()

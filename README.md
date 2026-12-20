@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.17.0)
+## Rust + Tauri app (0.18.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -108,6 +108,18 @@ Texture Generator now chooses a **Generation resolution** (512 native, 768 or 10
 ### Real-time seamless settings (0.17.0)
 
 Photo Material exposes a **Seamless settings** panel with live 2 x 2 tiled viewport preview: seam strength (0-100%), detail radius (1-10%), height mix, relief / normal strength, roughness base and AO strength. The preview is computed locally in Rust (`crates/crummy-server/src/photo.rs`: FFT periodic+smooth, periodic blurs, map derivation) through `POST /api/reference` + `POST /api/photo/preview`, so slider changes update the viewport without running the model or using the GPU worker. **Create seamless material** sends the current settings with the job, and faithful Photo Material jobs are now produced entirely by the same Rust pipeline (no Python worker involvement), so preview and final material match pixel-for-pixel. After a material exists, **Tune preview** opens the viewport preview from the stored reference photo, and **Re-apply to material** (`POST /api/jobs/{id}/candidates/{index}/photo-settings`) rebuilds the selected material in place with the new settings, preserving its output size and re-dithering the active palette. Settings are stored in job params, manifests and `material.json`.
+
+### Seamless algorithm modes, auto strength and seeded variation (0.18.0)
+
+Photo Material's seamless step is no longer a single strength knob, and the same photo can now produce controlled, reproducible variants:
+
+- **Algorithm controls.** **Correction band** (5-100%) limits the Poisson correction to an outer band with a smoothstep **Edge taper** (0-50%) into an untouched centre; band 100% is the legacy full solve. **Color space** switches the solve between sRGB and linear light. **Preserve color** applies a continuous per-channel histogram match to the source after the solve and then polishes the wrap edge with the same band window, keeping the tiled result seamless while restoring contrast. **Align seam** rolls the tile to the best wrap edge before solving. **De-light** (0-100%) flattens large-scale illumination with an edge-clamped luminance gain before the solve.
+- **Live seam verdict.** Every preview response carries `X-Seam-Verdict`, `X-Seam-Ratio` and `X-Seam-Ratio-Low` for the Base Color map, shown as a Good / Check / Bad badge in the preview. Near-perfectly smooth tiles with an absolute wrap-edge difference below ~3/255 are treated as good even when the relative ratio is high.
+- **Auto strength** (`POST /api/photo/auto-strength`) binary-searches the lowest seam strength whose verdict is good for the current photo, seed and settings, then moves the slider there (rounded up to the next whole percent).
+- **Presets** (`GET /api/photo/presets`): Natural, Strong seamless, Edge-only and Stylized set the algorithm fields while keeping the surface sliders, seed and variation. Any manual algorithm change returns the dropdown to Custom.
+- **Seeded variation.** **Seed** plus **Reroll** and a **Variation** slider (0-100%) control variation. Variation 0 is byte-identical to the deterministic 0.17.0 output. Above 0, a deterministic splitmix64 PRNG seeded by the seed jitters detail radius, height mix, relief, roughness base, AO strength, correction band, edge taper, de-light and seam strength (up to 3% times variation) inside their clamped ranges, chooses among the top five near-optimal seam offsets when Align seam is on, and adds periodic multi-octave micro-detail to height/normal/AO (amplitude up to 2.5%). The same seed and settings always give the same result. Requested settings are stored in `photo`; the effective varied values are recorded in `generator.photo_effective` and `photo_effective` in `material.json`.
+- **Variants per material.** Photo jobs accept 1, 2 or 4 variants. Each variant uses `seed + index`, gets its own folder and effective settings, and appears in the filmstrip as Variant 1..N; the result meta shows `variant N/M`, the seed, variation and active algorithm modes. Preview shows variant 1 for the current seed. With Variation 0 all variants are identical by design.
+- **Rust pipeline details.** FFT plans and the Poisson eigen table are cached per size. Preview, auto strength, job creation and **Re-apply to material** all call the same Rust derivation, so preview and final Base Color match pixel-for-pixel. Re-apply persists the requested and effective settings, updates the candidate seed, preserves output size and re-dithers the active palette. AO strength now flows through the native resize pipeline too, so the AO slider matches the final AO map.
 
 ### Auto-update (0.15.0)
 
@@ -236,7 +248,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.17.0 Rust app
+### Known gaps in the 0.18.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -915,7 +927,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.17.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.18.0.zip
 ```
 
 ## Notes and limitations

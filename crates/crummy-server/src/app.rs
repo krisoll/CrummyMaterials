@@ -575,7 +575,7 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         .to_string();
     let mode = field_str(fields, "mode", "lcm");
     let seed = parse_field::<i64>(fields, "seed", 0)?;
-    let mut candidates = parse_field::<i64>(fields, "candidates", 4)?;
+    let candidates = parse_field::<i64>(fields, "candidates", 4)?;
     let mut steps = parse_field::<i64>(fields, "steps", 0)?;
     let guidance = parse_field::<f64>(fields, "guidance", 7.5)?;
     let size = parse_field::<i64>(fields, "size", DEFAULT_SIZE as i64)?;
@@ -707,10 +707,15 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         if reference_bytes.is_none() {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
-                "Photo as base color requires a reference image.",
+                "Photo Material requires a reference image.",
             ));
         }
-        candidates = 1;
+        if !(1..=4).contains(&candidates) {
+            return Err(api_error(
+                StatusCode::BAD_REQUEST,
+                "Photo Material supports 1 to 4 variants.",
+            ));
+        }
         prompt = String::new();
         guide_prompt = String::new();
         guide_strength = 0.0;
@@ -2008,6 +2013,24 @@ fn valid_reference_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+fn load_staged_reference(state: &AppState, id: &str) -> ApiResult<RgbImage> {
+    if !valid_reference_id(id) {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Invalid reference_id."));
+    }
+    let path = references_dir(state).join(format!("{id}.png"));
+    image::open(&path)
+        .map(|i| i.to_rgb8())
+        .map_err(|_| api_error(StatusCode::NOT_FOUND, "Staged reference not found."))
+}
+
+fn photo_settings_from_body(body: &Value) -> crate::photo::PhotoSettings {
+    body.get("settings")
+        .cloned()
+        .and_then(|v| serde_json::from_value::<crate::photo::PhotoSettings>(v).ok())
+        .unwrap_or_default()
+        .sanitized()
+}
+
 async fn stage_reference(State(state): State<AppState>, mut multipart: Multipart) -> Response {
     match stage_reference_inner(state, &mut multipart).await {
         Ok(resp) => resp,
@@ -2063,19 +2086,8 @@ async fn photo_preview_inner(state: AppState, body: Value) -> ApiResult<Response
         .get("reference_id")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    if !valid_reference_id(id) {
-        return Err(api_error(StatusCode::BAD_REQUEST, "Invalid reference_id."));
-    }
-    let path = references_dir(&state).join(format!("{id}.png"));
-    let reference = image::open(&path)
-        .map(|i| i.to_rgb8())
-        .map_err(|_| api_error(StatusCode::NOT_FOUND, "Staged reference not found."))?;
-    let settings: crate::photo::PhotoSettings = body
-        .get("settings")
-        .cloned()
-        .and_then(|v| serde_json::from_value::<crate::photo::PhotoSettings>(v).ok())
-        .unwrap_or_default()
-        .sanitized();
+    let reference = load_staged_reference(&state, id)?;
+    let settings = photo_settings_from_body(&body);
     let map = body
         .get("map")
         .and_then(|v| v.as_str())
@@ -2083,55 +2095,147 @@ async fn photo_preview_inner(state: AppState, body: Value) -> ApiResult<Response
         .to_string();
     let size = body.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
     let tile = body.get("tile").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
-    let bytes = tokio::task::spawn_blocking(move || {
-        crate::photo::render_preview(&reference, &settings, &map, size, tile)
+    let info = tokio::task::spawn_blocking(move || {
+        crate::photo::render_preview_info(&reference, &settings, &map, size, tile)
     })
     .await
     .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(png_response(bytes))
+    let mut response = png_response(info.png);
+    let headers = response.headers_mut();
+    let verdict = info
+        .seam
+        .get("verdict")
+        .and_then(|v| v.as_str())
+        .unwrap_or("check")
+        .to_string();
+    let ratio = info
+        .seam
+        .get("seam_ratio")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    let ratio_low = info
+        .seam
+        .get("seam_ratio_low")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
+    if let Ok(value) = HeaderValue::from_str(&verdict) {
+        headers.insert("x-seam-verdict", value);
+    }
+    if let Ok(value) = HeaderValue::from_str(&format!("{ratio:.3}")) {
+        headers.insert("x-seam-ratio", value);
+    }
+    if let Ok(value) = HeaderValue::from_str(&format!("{ratio_low:.3}")) {
+        headers.insert("x-seam-ratio-low", value);
+    }
+    Ok(response)
+}
+
+async fn photo_auto_strength(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    match photo_auto_strength_inner(state, body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn photo_auto_strength_inner(state: AppState, body: Value) -> ApiResult<Response> {
+    let id = body
+        .get("reference_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let reference = load_staged_reference(&state, id)?;
+    let settings = photo_settings_from_body(&body);
+    let size = body.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
+    let result = tokio::task::spawn_blocking(move || {
+        crate::photo::auto_strength(&reference, &settings, size)
+    })
+    .await
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(json_ok(result))
+}
+
+async fn photo_presets() -> Response {
+    json_ok(json!({"presets": crate::photo::presets_json()}))
 }
 
 async fn run_photo_job(job_id: &str, state: &AppState, job: &Job, started: Instant) {
     let job_dir = job.output_dir(&state.inner.paths.output_dir);
     let reference = job_dir.join("reference.png");
-    let seed = job.params.seed;
+    let base_seed = job.params.seed as u32;
     let size = job.params.size.max(64);
-    let settings = job.params.photo.clone().sanitized();
-    let candidate_name = format!("01_seed-{seed}");
-    let cand_dir = job_dir.join(&candidate_name);
-    let job_id_owned = job_id.to_string();
-    let outcome = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let summary =
-            crate::photo::rebuild_candidate(&reference, &cand_dir, size, &settings, None)?;
-        let (candidate, material) = crate::photo::build_candidate_json(
-            &job_id_owned,
-            &cand_dir,
-            0,
-            seed as u32,
-            size,
-            &settings,
-            &summary,
+    let base_settings = job.params.photo.clone().sanitized();
+    let total = job.params.candidates.clamp(1, 4) as usize;
+    for index in 0..total {
+        let variant_seed = base_seed.wrapping_add(index as u32);
+        let mut requested = base_settings.clone();
+        requested.seed = variant_seed;
+        let effective = crate::photo::effective_settings(&requested, variant_seed);
+        let cand_dir = job_dir.join(format!("{:02}_seed-{}", index + 1, variant_seed));
+        let progress = 0.05 + 0.9 * ((index + 1) as f64 / total as f64);
+        state.inner.jobs.set_progress(
+            job_id,
+            Some("running"),
+            &format!("Deriving variant {}/{}", index + 1, total),
+            progress - 0.02,
             None,
         );
-        let text = serde_json::to_string_pretty(&material).map_err(|e| e.to_string())?;
-        fs::write(cand_dir.join("material.json"), text).map_err(|e| e.to_string())?;
-        Ok(candidate)
-    })
-    .await;
-    match outcome {
-        Ok(Ok(candidate)) => {
-            state.inner.jobs.add_candidate(job_id, candidate, 0.95);
-            state
-                .inner
-                .jobs
-                .set_progress(job_id, None, "Finished 1/1", 0.95, None);
-            if let Err(err) = state.inner.jobs.complete_job(job_id, started) {
+        let job_id_owned = job_id.to_string();
+        let ref_for_task = reference.clone();
+        let cand_for_task = cand_dir.clone();
+        let settings_for_task = requested.clone();
+        let effective_for_task = effective.clone();
+        let outcome = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            let summary = crate::photo::rebuild_candidate(
+                &ref_for_task,
+                &cand_for_task,
+                size,
+                &effective_for_task,
+                None,
+            )?;
+            let (candidate, material) = crate::photo::build_candidate_json(
+                &job_id_owned,
+                &cand_for_task,
+                index,
+                total,
+                variant_seed,
+                size,
+                &settings_for_task,
+                &effective_for_task,
+                &summary,
+                None,
+            );
+            let text = serde_json::to_string_pretty(&material).map_err(|e| e.to_string())?;
+            fs::write(cand_for_task.join("material.json"), text).map_err(|e| e.to_string())?;
+            Ok(candidate)
+        })
+        .await;
+        match outcome {
+            Ok(Ok(candidate)) => {
+                state.inner.jobs.add_candidate(job_id, candidate, progress);
+                state.inner.jobs.set_progress(
+                    job_id,
+                    Some("running"),
+                    &format!("Derived variant {}/{}", index + 1, total),
+                    progress,
+                    None,
+                );
+            }
+            Ok(Err(err)) => {
                 state.inner.jobs.fail_job(job_id, &err);
+                return;
+            }
+            Err(err) => {
+                state.inner.jobs.fail_job(job_id, &err.to_string());
+                return;
             }
         }
-        Ok(Err(err)) => state.inner.jobs.fail_job(job_id, &err),
-        Err(err) => state.inner.jobs.fail_job(job_id, &err.to_string()),
+    }
+    state
+        .inner
+        .jobs
+        .set_progress(job_id, None, "Finished", 0.98, None);
+    if let Err(err) = state.inner.jobs.complete_job(job_id, started) {
+        state.inner.jobs.fail_job(job_id, &err);
     }
 }
 
@@ -2174,12 +2278,8 @@ async fn reapply_photo_settings_inner(
             "The stored reference photo is missing.",
         ));
     }
-    let settings: crate::photo::PhotoSettings = body
-        .get("settings")
-        .cloned()
-        .and_then(|v| serde_json::from_value::<crate::photo::PhotoSettings>(v).ok())
-        .unwrap_or_default()
-        .sanitized();
+    let settings: crate::photo::PhotoSettings = photo_settings_from_body(&body);
+    let effective = crate::photo::effective_settings(&settings, settings.seed);
     let target_size = cand.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
     let palette = if cand.get("palette").map(|v| v.is_object()).unwrap_or(false)
         && cand_dir.join("palette.png").is_file()
@@ -2202,7 +2302,7 @@ async fn reapply_photo_settings_inner(
     };
     let palette_for_job = palette.clone();
     let dir_for_job = cand_dir.clone();
-    let settings_for_job = settings.clone();
+    let settings_for_job = effective.clone();
     let summary = tokio::task::spawn_blocking(move || {
         crate::photo::rebuild_candidate(
             &reference,
@@ -2235,6 +2335,7 @@ async fn reapply_photo_settings_inner(
     let seam = summary.seam.clone();
     let normal_info = summary.normal.clone();
     let settings_json = settings.to_json();
+    let effective_json = effective.to_json();
     let mutation = state
         .inner
         .jobs
@@ -2244,6 +2345,7 @@ async fn reapply_photo_settings_inner(
                 .get_mut(index)
                 .ok_or_else(|| "Candidate not found.".to_string())?;
             job.params.photo = settings.clone();
+            cand_mut["seed"] = json!(settings.seed);
             cand_mut["maps"] = maps_for_closure.clone();
             cand_mut["seam"] = seam.clone();
             cand_mut["normal_convention"] = normal_info["convention"].clone();
@@ -2266,6 +2368,8 @@ async fn reapply_photo_settings_inner(
                 .and_then(|v| v.as_object_mut())
             {
                 g.insert("photo".into(), settings_json.clone());
+                g.insert("photo_effective".into(), effective_json.clone());
+                g.insert("seed".into(), json!(settings.seed));
             }
             Ok(())
         });
@@ -2295,6 +2399,8 @@ async fn reapply_photo_settings_inner(
     material.insert("palette".into(), cand_after["palette"].clone());
     material.insert("normal".into(), cand_after["normal"].clone());
     material.insert("photo".into(), settings_json);
+    material.insert("photo_effective".into(), effective_json);
+    material.insert("seed".into(), json!(settings.seed));
     let text = serde_json::to_string_pretty(&Value::Object(material)).unwrap_or_default();
     write_text_retry(&material_path, &text)
         .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -2345,7 +2451,19 @@ async fn resize_candidate_inner(
         ));
     }
     let target = target as u32;
-    let (_job, cand, cand_dir) = get_completed_candidate(&state, &job_id, index)?;
+    let (job, cand, cand_dir) = get_completed_candidate(&state, &job_id, index)?;
+    let ao_strength = if job.params.reference_mode == "faithful" {
+        cand.pointer("/generator/photo_effective/ao_strength")
+            .and_then(|v| v.as_f64())
+            .or_else(|| {
+                cand.pointer("/generator/photo/ao_strength")
+                    .and_then(|v| v.as_f64())
+            })
+            .map(|v| v as f32)
+            .or(Some(job.params.photo.ao_strength as f32))
+    } else {
+        None
+    };
     if state.inner.jobs.any_busy() {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -2385,6 +2503,7 @@ async fn resize_candidate_inner(
             target,
             native_size,
             palette_for_job.as_ref(),
+            ao_strength,
         )
     })
     .await
@@ -2835,6 +2954,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/bg/results/{result_id}/resize", post(resize_bg_result))
         .route("/api/reference", post(stage_reference))
         .route("/api/photo/preview", post(photo_preview))
+        .route("/api/photo/auto-strength", post(photo_auto_strength))
+        .route("/api/photo/presets", get(photo_presets))
         .route(
             "/api/jobs/{job_id}/candidates/{index}/photo-settings",
             post(reapply_photo_settings),

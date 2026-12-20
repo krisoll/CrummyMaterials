@@ -69,7 +69,20 @@ def test_studio_shell_structure():
         'id="photo-settings-panel"',
         'id="photo-preview-view"',
         'id="photo-seam"',
-        'id="photo-revalidate-never"' if False else 'id="photo-reapply-btn"',
+        'id="photo-reapply-btn"',
+        'id="photo-auto-strength"',
+        'id="photo-preset"',
+        'id="photo-seed"',
+        'id="photo-seed-dice"',
+        'id="photo-variation"',
+        'id="photo-band"',
+        'id="photo-taper"',
+        'id="photo-colorspace"',
+        'id="photo-preserve-color"',
+        'id="photo-align-seam"',
+        'id="photo-delight"',
+        'id="photo-seam-badge"',
+        'id="photo-variants"',
     ):
         assert token in index, token
 
@@ -112,7 +125,7 @@ def test_studio_layout_script_and_styles():
         assert token in layout, token
     assert "localStorage" in layout
     app_js = (STATIC / "app.js").read_text(encoding="utf-8")
-    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material", "updatePhotoPreview", "reapplyPhotoSettings", "photo-preview-tile", "photo-settings-panel"):
+    for token in ("isPhotoMaterialMode", "updateGenerationPanelMode", "Seamless photo material", "Create seamless material", "updatePhotoPreview", "reapplyPhotoSettings", "photo-preview-tile", "photo-settings-panel", "runPhotoAutoStrength", "loadPhotoPresets", "applyPhotoPreset", "photoAutoStrength", "setSeamBadge", "photo-align-seam", "photo-preset", "photo-variants", "photoPreviewFromJob"):
         assert token in app_js, token
 
     css = (STATIC / "studio.css").read_text(encoding="utf-8")
@@ -129,6 +142,9 @@ def test_studio_layout_script_and_styles():
         "body.dock-right-hidden",
         "body.filmstrip-hidden",
         "#results .candidate-grid",
+        ".photo-subhead",
+        ".photo-inline-control",
+        ".photo-check",
     ):
         assert token in css, token
 
@@ -138,8 +154,13 @@ def test_studio_layout_script_and_styles():
 
 def test_rust_server_embeds_studio_assets_and_paths():
     app_rs = (ROOT / "crates" / "crummy-server" / "src" / "app.rs").read_text(encoding="utf-8")
-    for token in ("studio.css", "layout.js", "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"', '"/api/export/pbr"', '"/api/export/bg"', '"/api/projects/save"', '"/api/projects/open"', '"/api/projects/new"', '"/api/updates/status"', '"/api/updates/check"', '"/api/updates/install"'):
+    for token in ("studio.css", "layout.js", "STUDIO_CSS", "LAYOUT_JS", '"output_dir"', '"bg_output_dir"', '"/api/export/pbr"', '"/api/export/bg"', '"/api/projects/save"', '"/api/projects/open"', '"/api/projects/new"', '"/api/updates/status"', '"/api/updates/check"', '"/api/updates/install"', '"/api/photo/preview"', '"/api/photo/auto-strength"', '"/api/photo/presets"', '"/api/jobs/{job_id}/candidates/{index}/photo-settings"', "photo_effective"):
         assert token in app_rs, token
+    photo_rs = (ROOT / "crates" / "crummy-server" / "src" / "photo.rs").read_text(encoding="utf-8")
+    for token in ("rustfft", "periodic_smooth", "seamless_photo", "best_seam_offsets", "histogram_match", "periodic_micro_noise", "effective_settings", "auto_strength", "presets_json", "apply_preset", "photo_effective", "correction_band", "edge_taper", "align_seam", "delight", "variation"):
+        assert token in photo_rs, token
+    cargo = (ROOT / "crates" / "crummy-server" / "Cargo.toml").read_text(encoding="utf-8")
+    assert 'rustfft = "6"' in cargo
     tauri_conf = (ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
     assert '"createUpdaterArtifacts": true' in tauri_conf
     assert "releases/latest/download/latest.json" in tauri_conf

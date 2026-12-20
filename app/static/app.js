@@ -108,7 +108,9 @@
     generationSize: 512,
     resizing: false,
     photoPreviewMode: false,
+    photoPreviewFromJob: false,
     photoReapplying: false,
+    photoAutoStrength: false,
     referenceFile: null,
     referenceUrl: null,
     referenceSource: null,
@@ -168,7 +170,11 @@
     'photo-height-mix', 'photo-height-mix-value', 'photo-relief', 'photo-relief-value', 'photo-rough', 'photo-rough-value',
     'photo-ao', 'photo-ao-value', 'photo-reset-settings', 'photo-tune-btn', 'photo-reapply-btn', 'photo-reapply-label',
     'photo-preview-view', 'photo-preview-back', 'photo-preview-map', 'photo-preview-tile-toggle', 'photo-preview-tile',
-    'photo-preview-status', 'photo-preview-meta',
+    'photo-preview-status', 'photo-preview-meta', 'photo-seam-badge', 'photo-seam-badge-label',
+    'photo-preset', 'photo-seed', 'photo-seed-dice', 'photo-variation', 'photo-variation-value',
+    'photo-band', 'photo-band-value', 'photo-taper', 'photo-taper-value', 'photo-colorspace',
+    'photo-preserve-color', 'photo-align-seam', 'photo-delight', 'photo-delight-value',
+    'photo-auto-strength', 'photo-variants', 'photo-output-summary',
     'palette-file', 'palette-drop', 'palette-empty', 'palette-loaded', 'palette-swatches',
     'palette-name', 'palette-remove', 'palette-count', 'palette-controls', 'palette-pattern',
     'palette-scale', 'palette-scale-value', 'palette-strength', 'palette-strength-value',
@@ -351,9 +357,24 @@
   const PHOTO_DEFAULT_SETTINGS = {
     seam_strength: 1.0, detail_radius: 3.0, height_mix: 0.55,
     normal_strength: 4.0, roughness_base: 0.78, ao_strength: 0.75,
+    correction_band: 100, edge_taper: 25, color_space: 'srgb',
+    preserve_color: false, align_seam: false, delight: 0.0,
+    variation: 0.0, seed: 0,
   };
-  const photoPreview = { token: 0, timer: null, url: null, refId: null, refKey: null, refPromise: null };
+  const photoPreview = {
+    token: 0, timer: null, url: null, refId: null, refKey: null, refPromise: null,
+    presetsLoaded: false, presets: [],
+  };
   const PHOTO_MAP_NAMES = { basecolor: 'Base Color', normal: 'Normal', height: 'Height', roughness: 'Roughness', ao: 'AO', orm: 'ORM', metallic: 'Metallic' };
+  const PHOTO_SLIDER_IDS = [
+    'photo-seam', 'photo-variation', 'photo-band', 'photo-taper', 'photo-delight',
+    'photo-detail', 'photo-height-mix', 'photo-relief', 'photo-rough', 'photo-ao',
+  ];
+
+  function photoSeed() {
+    const raw = Number(ui['photo-seed'] && ui['photo-seed'].value);
+    return Number.isFinite(raw) ? Math.max(0, Math.min(4294967295, Math.floor(raw))) : 0;
+  }
 
   function photoSettings() {
     const num = (id, fallback) => { const v = Number(ui[id] && ui[id].value); return Number.isFinite(v) ? v : fallback; };
@@ -364,17 +385,44 @@
       normal_strength: Math.max(0, Math.min(10, num('photo-relief', 4))),
       roughness_base: Math.max(0.05, Math.min(0.98, num('photo-rough', 78) / 100)),
       ao_strength: Math.max(0, Math.min(1, num('photo-ao', 75) / 100)),
+      correction_band: Math.max(5, Math.min(100, num('photo-band', 100))),
+      edge_taper: Math.max(0, Math.min(50, num('photo-taper', 25))),
+      color_space: (ui['photo-colorspace'] && ui['photo-colorspace'].value === 'linear') ? 'linear' : 'srgb',
+      preserve_color: !!(ui['photo-preserve-color'] && ui['photo-preserve-color'].checked),
+      align_seam: !!(ui['photo-align-seam'] && ui['photo-align-seam'].checked),
+      delight: Math.max(0, Math.min(1, num('photo-delight', 0) / 100)),
+      variation: Math.max(0, Math.min(1, num('photo-variation', 0) / 100)),
+      seed: photoSeed(),
     };
   }
 
   function updatePhotoSettingsLabels() {
     const s = photoSettings();
     ui['photo-seam-value'].textContent = `${Math.round(s.seam_strength * 100)}%`;
-    ui['photo-detail-value'].textContent = `${s.detail_radius}%`;
+    ui['photo-detail-value'].textContent = `${Number(s.detail_radius.toFixed(1))}%`;
     ui['photo-height-mix-value'].textContent = `${Math.round(s.height_mix * 100)}%`;
     ui['photo-relief-value'].textContent = s.normal_strength.toFixed(2);
     ui['photo-rough-value'].textContent = s.roughness_base.toFixed(2);
     ui['photo-ao-value'].textContent = `${Math.round(s.ao_strength * 100)}%`;
+    ui['photo-variation-value'].textContent = `${Math.round(s.variation * 100)}%`;
+    ui['photo-band-value'].textContent = `${Math.round(s.correction_band)}%`;
+    ui['photo-taper-value'].textContent = `${Math.round(s.edge_taper)}%`;
+    ui['photo-delight-value'].textContent = `${Math.round(s.delight * 100)}%`;
+  }
+
+  function updatePhotoOutputSummary() {
+    const el = ui['photo-output-summary'];
+    if (!el) return;
+    const s = photoSettings();
+    const variants = Math.max(1, Math.min(4, Number(ui['photo-variants'] && ui['photo-variants'].value) || 1));
+    const vpct = Math.round(s.variation * 100);
+    const variation = vpct > 0 ? `variation ${vpct}%` : 'deterministic';
+    if (variants === 1) {
+      el.textContent = `1 material - 512 x 512 native - seed ${s.seed} - ${variation}`;
+    } else {
+      const last = (s.seed + variants - 1) >>> 0;
+      el.textContent = `${variants} variants - 512 x 512 native - seeds ${s.seed}-${last} - ${variation}${vpct > 0 ? '' : ' (identical at 0%)'}`;
+    }
   }
 
   function setPhotoSettings(settings) {
@@ -386,18 +434,95 @@
     ui['photo-relief'].value = String(clamp(s.normal_strength, 0, 10));
     ui['photo-rough'].value = String(Math.round(clamp(s.roughness_base, 0.05, 0.98) * 100));
     ui['photo-ao'].value = String(Math.round(clamp(s.ao_strength, 0, 1) * 100));
+    ui['photo-band'].value = String(Math.round(clamp(s.correction_band, 5, 100)));
+    ui['photo-taper'].value = String(Math.round(clamp(s.edge_taper, 0, 50)));
+    ui['photo-colorspace'].value = s.color_space === 'linear' ? 'linear' : 'srgb';
+    ui['photo-preserve-color'].checked = !!s.preserve_color;
+    ui['photo-align-seam'].checked = !!s.align_seam;
+    ui['photo-delight'].value = String(Math.round(clamp(s.delight, 0, 1) * 100));
+    ui['photo-variation'].value = String(Math.round(clamp(s.variation, 0, 1) * 100));
+    ui['photo-seed'].value = String(clamp(Math.floor(Number(s.seed) || 0), 0, 4294967295));
+    if (ui['photo-preset']) ui['photo-preset'].value = '';
     updatePhotoSettingsLabels();
+    updatePhotoOutputSummary();
   }
 
   function updatePhotoSettingsUI() {
     const photo = isPhotoMaterialMode();
     if (ui['photo-settings-panel']) ui['photo-settings-panel'].hidden = !photo;
     const complete = !!(state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+    const busyExtra = !!state.photoReapplying || !!state.photoAutoStrength;
+    const newPhotoPreview = photo && state.photoPreviewMode && !state.photoPreviewFromJob;
     if (ui['photo-reapply-btn']) {
-      ui['photo-reapply-btn'].hidden = !photo || !complete;
-      ui['photo-reapply-btn'].disabled = !!state.photoReapplying;
+      ui['photo-reapply-btn'].hidden = !photo || !complete || newPhotoPreview;
+      ui['photo-reapply-btn'].disabled = busyExtra;
     }
-    if (ui['photo-tune-btn']) ui['photo-tune-btn'].disabled = !photo;
+    if (ui['photo-tune-btn']) ui['photo-tune-btn'].disabled = !photo || !!state.photoAutoStrength || newPhotoPreview;
+    if (ui['photo-auto-strength']) {
+      ui['photo-auto-strength'].disabled = !photo || busyExtra;
+      ui['photo-auto-strength'].textContent = state.photoAutoStrength ? 'Finding...' : 'Auto';
+    }
+  }
+
+  async function loadPhotoPresets() {
+    if (photoPreview.presetsLoaded) return;
+    try {
+      const res = await fetch('/api/photo/presets', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.presets)) return;
+      photoPreview.presets = data.presets;
+      photoPreview.presetsLoaded = true;
+      const sel = ui['photo-preset'];
+      const current = sel.value;
+      sel.textContent = '';
+      const custom = document.createElement('option');
+      custom.value = '';
+      custom.textContent = 'Custom';
+      sel.appendChild(custom);
+      for (const preset of data.presets) {
+        const opt = document.createElement('option');
+        opt.value = preset.id;
+        opt.textContent = preset.label;
+        sel.appendChild(opt);
+      }
+      sel.value = current;
+    } catch (_) { /* presets are optional */ }
+  }
+
+  function applyPhotoPreset(id) {
+    const sel = ui['photo-preset'];
+    if (!id) return;
+    const preset = photoPreview.presets.find((p) => p.id === id);
+    if (!preset) return;
+    const s = preset.settings || {};
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(Number(v)) ? Number(v) : lo));
+    ui['photo-seam'].value = String(Math.round(clamp(s.seam_strength, 0, 1) * 100));
+    ui['photo-band'].value = String(Math.round(clamp(s.correction_band, 5, 100)));
+    ui['photo-taper'].value = String(Math.round(clamp(s.edge_taper, 0, 50)));
+    ui['photo-colorspace'].value = s.color_space === 'linear' ? 'linear' : 'srgb';
+    ui['photo-preserve-color'].checked = !!s.preserve_color;
+    ui['photo-align-seam'].checked = !!s.align_seam;
+    ui['photo-delight'].value = String(Math.round(clamp(s.delight, 0, 1) * 100));
+    updatePhotoSettingsLabels();
+    updatePhotoOutputSummary();
+    if (state.photoPreviewMode) schedulePhotoPreview(0);
+  }
+
+  function markPhotoPresetCustom() {
+    if (ui['photo-preset'] && ui['photo-preset'].value) ui['photo-preset'].value = '';
+  }
+
+  function setSeamBadge(verdict, ratio, ratioLow) {
+    const badge = ui['photo-seam-badge'];
+    if (!badge) return;
+    const v = ['good', 'check', 'bad'].includes(verdict) ? verdict : 'check';
+    badge.classList.remove('good', 'check', 'bad');
+    badge.classList.add(v);
+    ui['photo-seam-badge-label'].textContent = verdict ? `Seam ${VERDICT_LABEL[v] || v}` : 'Seam ...';
+    const parts = [];
+    if (Number.isFinite(Number(ratio))) parts.push(`${Number(ratio).toFixed(2)}x full-res`);
+    if (Number.isFinite(Number(ratioLow))) parts.push(`${Number(ratioLow).toFixed(2)}x low-res`);
+    badge.title = `Base Color seam verdict: ${v}${parts.length ? ' - ' + parts.join(', ') : ''}`;
   }
 
   async function ensureLocalPhotoFile() {
@@ -447,28 +572,37 @@
       if (token !== photoPreview.token) return;
       if (!refId) {
         tileEl.style.backgroundImage = '';
+        setSeamBadge('', NaN, NaN);
         status.textContent = 'Add a source photo above to see the live seamless preview.';
         return;
       }
       const tile = ui['photo-preview-tile-toggle'].getAttribute('aria-pressed') === 'true' ? 2 : 1;
       const map = ui['photo-preview-map'].value || 'basecolor';
+      const s = photoSettings();
       const res = await fetch('/api/photo/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reference_id: refId, settings: photoSettings(), map, size: 512, tile }),
+        body: JSON.stringify({ reference_id: refId, settings: s, map, size: 512, tile }),
       });
       if (token !== photoPreview.token) return;
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.detail || `Preview failed (HTTP ${res.status}).`);
       }
+      const verdict = res.headers.get('X-Seam-Verdict') || '';
+      const ratio = Number.parseFloat(res.headers.get('X-Seam-Ratio'));
+      const ratioLow = Number.parseFloat(res.headers.get('X-Seam-Ratio-Low'));
       const blob = await res.blob();
       if (token !== photoPreview.token) return;
       if (photoPreview.url) URL.revokeObjectURL(photoPreview.url);
       photoPreview.url = URL.createObjectURL(blob);
       tileEl.style.backgroundImage = `url("${photoPreview.url}")`;
-      const count = map === 'basecolor' ? `seam strength ${Math.round(photoSettings().seam_strength * 100)}%` : `relief ${photoSettings().normal_strength.toFixed(2)}`;
-      status.textContent = `Live preview - ${PHOTO_MAP_NAMES[map] || map} - 512 px - ${tile === 2 ? '2 x 2 tiled (seam at center)' : '1 x 1'} - ${count}`;
-      ui['photo-preview-meta'].textContent = `Preview of "${(state.referenceFile && state.referenceFile.name) || 'reference photo'}" generated locally in Rust. No model run.`;
+      setSeamBadge(verdict, ratio, ratioLow);
+      const count = map === 'basecolor'
+        ? `seam strength ${Math.round(s.seam_strength * 100)}%`
+        : `relief ${s.normal_strength.toFixed(2)}`;
+      const variantInfo = `variant 1 - seed ${s.seed} - variation ${Math.round(s.variation * 100)}%`;
+      status.textContent = `Live preview - ${PHOTO_MAP_NAMES[map] || map} - 512 px - ${tile === 2 ? '2 x 2 tiled (seam at center)' : '1 x 1'} - ${count} - ${variantInfo}`;
+      ui['photo-preview-meta'].textContent = `Preview of "${(state.referenceFile && state.referenceFile.name) || 'reference photo'}" - ${variantInfo} - computed locally in Rust. No model run.`;
     } catch (err) {
       if (token !== photoPreview.token) return;
       status.textContent = (err && err.message) ? err.message : 'Preview failed.';
@@ -480,22 +614,59 @@
     photoPreview.timer = setTimeout(updatePhotoPreview, delay);
   }
 
-  function showPhotoPreviewView() {
+  function showPhotoPreviewView(fromJob = false) {
     state.photoPreviewMode = true;
-    const hasResult = !!(state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+    const hasResult = !!(fromJob && state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+    state.photoPreviewFromJob = hasResult;
     ui['photo-preview-view'].hidden = false;
     ui['empty-state'].hidden = true;
     ui['results'].hidden = true;
     ui['progress-panel'].hidden = true;
     ui['photo-preview-back'].hidden = !hasResult;
+    updatePhotoSettingsUI();
     schedulePhotoPreview(0);
   }
 
   function photoPreviewBack() {
+    const fromJob = state.photoPreviewFromJob;
     state.photoPreviewMode = false;
+    state.photoPreviewFromJob = false;
     ui['photo-preview-view'].hidden = true;
-    if (state.job && isPhotoJob(state.job) && state.job.status === 'complete') showResults(state.job);
+    if (fromJob && state.job && isPhotoJob(state.job) && state.job.status === 'complete') showResults(state.job);
     else showEmptyStage();
+  }
+
+  async function runPhotoAutoStrength() {
+    if (!isPhotoMaterialMode() || state.photoAutoStrength) return;
+    clearFormError();
+    state.photoAutoStrength = true;
+    updatePhotoSettingsUI();
+    try {
+      const refId = await ensurePhotoReference();
+      if (!refId) {
+        showFormError('Add a source photo first, then run Auto strength.');
+        return;
+      }
+      const res = await fetch('/api/photo/auto-strength', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference_id: refId, settings: photoSettings(), size: 512 }),
+      });
+      let data = null; try { data = await res.json(); } catch (_) { data = null; }
+      if (!res.ok) throw new Error(formatApiError(data, res.status));
+      const strength = Math.max(0, Math.min(1, Number(data.strength) || 0));
+      const pct = Math.max(0, Math.min(100, Math.ceil(strength * 100 - 1e-6)));
+      ui['photo-seam'].value = String(pct);
+      markPhotoPresetCustom();
+      updatePhotoSettingsLabels();
+      updatePhotoOutputSummary();
+      if (data.seam) setSeamBadge(data.seam.verdict, Number(data.seam.seam_ratio), Number(data.seam.seam_ratio_low));
+      if (state.photoPreviewMode) schedulePhotoPreview(0);
+    } catch (err) {
+      showFormError((err && err.message) ? err.message : 'Auto strength failed.');
+    } finally {
+      state.photoAutoStrength = false;
+      updatePhotoSettingsUI();
+    }
   }
 
   async function reapplyPhotoSettings() {
@@ -515,6 +686,7 @@
       if (!state.job || state.job.id !== job.id) return;
       state.job = data;
       state.photoPreviewMode = false;
+      state.photoPreviewFromJob = false;
       ui['photo-preview-view'].hidden = true;
       renderCandidateGrid();
       renderDetail();
@@ -670,7 +842,7 @@
       if (hasFile) {
         ui['empty-state'].hidden = true;
         ui['photo-preview-view'].hidden = false;
-        ui['photo-preview-back'].hidden = !(state.job && isPhotoJob(state.job) && state.job.status === 'complete');
+        ui['photo-preview-back'].hidden = !state.photoPreviewFromJob;
         schedulePhotoPreview(0);
         return;
       }
@@ -835,7 +1007,15 @@
 
     let seed = 0;
     let steps = 4;
-    if (!faithful) {
+    if (faithful) {
+      const seedRaw = String(ui['photo-seed'].value).trim();
+      seed = Number(seedRaw);
+      if (!/^\d+$/.test(seedRaw) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+        showFormError('Seed must be a whole number between 0 and 4294967295.');
+        ui['photo-seed'].focus();
+        return;
+      }
+    } else {
       const seedRaw = String(ui.seed.value).trim();
       seed = Number(seedRaw);
       if (!/^\d+$/.test(seedRaw) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
@@ -852,7 +1032,7 @@
       }
     }
 
-    const candidates = faithful ? 1 : Math.max(1, Math.min(8, Number(ui.candidates.value) || 4));
+    const candidates = faithful ? Math.max(1, Math.min(4, Number(ui['photo-variants'].value) || 1)) : Math.max(1, Math.min(8, Number(ui.candidates.value) || 4));
     const guidance = faithful ? 7.5 : Math.max(1, Math.min(20, Number(ui.guidance.value) || 7.5));
 
     if (state.promptMode === 'text') {
@@ -927,6 +1107,7 @@
 
   function showResults(job) {
     state.photoPreviewMode = false;
+    state.photoPreviewFromJob = false;
     ui['photo-preview-view'].hidden = true;
     ui['progress-panel'].hidden = true;
     ui['progress-panel'].classList.remove('error');
@@ -974,6 +1155,20 @@
     meta.textContent = '';
     const items = [];
     if (ref) items.push(faithful ? 'Photo as base color' : 'Reference image');
+    if (faithful) {
+      const total = cands.length || 1;
+      const idx = cands.indexOf(cand);
+      const variantNo = idx >= 0 ? idx + 1 : state.selectedIndex + 1;
+      items.push(`variant ${variantNo}/${total} ? seed ${cand.seed !== undefined ? cand.seed : params.seed}`);
+      const settings = (cand.generator && cand.generator.photo) || params.photo || {};
+      const variation = Number(settings.variation) || 0;
+      items.push(variation > 0 ? `variation ${Math.round(variation * 100)}%` : 'deterministic');
+      if (Number(settings.correction_band) < 100) items.push(`band ${Math.round(Number(settings.correction_band))}%`);
+      if (settings.color_space === 'linear') items.push('linear solve');
+      if (settings.preserve_color) items.push('preserve color');
+      if (settings.align_seam) items.push('aligned seam');
+      if (Number(settings.delight) > 0) items.push(`de-light ${Math.round(Number(settings.delight) * 100)}%`);
+    }
     const guidePrompt = String(params.guide_prompt || '').trim();
     const guidePercent = Math.round((Number(params.guide_strength) || 0) * 100);
     if (!faithful) {
@@ -1204,9 +1399,10 @@
     if (ui['conditioning-title']) ui['conditioning-title'].textContent = photo ? 'Source photo' : 'Conditioning';
     if (ui['conditioning-eyebrow']) ui['conditioning-eyebrow'].textContent = photo ? 'PHOTO' : '01';
     document.body.classList.toggle('tool-photo', photo);
-    if (!photo) { state.photoPreviewMode = false; if (ui['photo-preview-view']) ui['photo-preview-view'].hidden = true; }
+    if (!photo) { state.photoPreviewMode = false; state.photoPreviewFromJob = false; if (ui['photo-preview-view']) ui['photo-preview-view'].hidden = true; }
     updatePhotoSettingsUI();
     updateOutputSummary();
+    updatePhotoOutputSummary();
   }
 
   function onStudioToolChanged(tool) {
@@ -1300,6 +1496,7 @@
     const gen = state.tool === 'photo' ? 512 : (Number(state.generationSize) || 512);
     const out = Number(state.size) || gen;
     ui['output-summary'].textContent = `Generate at ${gen} x ${gen} native -> resize output to ${out} x ${out} - 5 PBR maps + AO + ORM`;
+    updatePhotoOutputSummary();
   }
   function setGenerationSize(size) {
     const value = Number(size);
@@ -1413,7 +1610,7 @@
     ui['dropzone-empty'].hidden = false;
     ui['dropzone-preview'].hidden = true;
     photoPreview.refId = null; photoPreview.refKey = null; photoPreview.refPromise = null;
-    if (state.tool === 'photo') { state.photoPreviewMode = false; if (ui['photo-preview-tile']) ui['photo-preview-tile'].style.backgroundImage = ''; showEmptyStage(); }
+    if (state.tool === 'photo') { state.photoPreviewMode = false; state.photoPreviewFromJob = false; if (ui['photo-preview-tile']) ui['photo-preview-tile'].style.backgroundImage = ''; showEmptyStage(); }
   }
 
   async function handleReferenceFile(file) {
@@ -3274,11 +3471,45 @@
     // Submit
     ui['generate-btn'].addEventListener('click', submitJob);
     ui['generate-photo-btn'].addEventListener('click', submitJob);
-    for (const id of ['photo-seam', 'photo-detail', 'photo-height-mix', 'photo-relief', 'photo-rough', 'photo-ao']) {
-      ui[id].addEventListener('input', () => { updatePhotoSettingsLabels(); if (state.photoPreviewMode) schedulePhotoPreview(); });
+    const presetLinked = new Set(['photo-seam', 'photo-band', 'photo-taper', 'photo-delight']);
+    for (const id of PHOTO_SLIDER_IDS) {
+      ui[id].addEventListener('input', () => {
+        if (presetLinked.has(id)) markPhotoPresetCustom();
+        updatePhotoSettingsLabels();
+        updatePhotoOutputSummary();
+        if (state.photoPreviewMode) schedulePhotoPreview();
+      });
     }
-    ui['photo-reset-settings'].addEventListener('click', () => { setPhotoSettings(PHOTO_DEFAULT_SETTINGS); if (state.photoPreviewMode) schedulePhotoPreview(0); });
-    ui['photo-tune-btn'].addEventListener('click', () => { if (isPhotoMaterialMode()) showPhotoPreviewView(); });
+    for (const id of ['photo-colorspace', 'photo-preserve-color', 'photo-align-seam']) {
+      ui[id].addEventListener('change', () => {
+        markPhotoPresetCustom();
+        updatePhotoSettingsLabels();
+        updatePhotoOutputSummary();
+        if (state.photoPreviewMode) schedulePhotoPreview();
+      });
+    }
+    ui['photo-seed'].addEventListener('input', () => {
+      updatePhotoOutputSummary();
+      if (state.photoPreviewMode) schedulePhotoPreview();
+    });
+    ui['photo-seed'].addEventListener('change', () => {
+      ui['photo-seed'].value = String(photoSeed());
+      updatePhotoOutputSummary();
+      if (state.photoPreviewMode) schedulePhotoPreview(0);
+    });
+    ui['photo-seed-dice'].addEventListener('click', () => {
+      ui['photo-seed'].value = String(Math.floor(Math.random() * 4294967296));
+      updatePhotoOutputSummary();
+      if (state.photoPreviewMode) schedulePhotoPreview(0);
+    });
+    ui['photo-preset'].addEventListener('change', () => applyPhotoPreset(ui['photo-preset'].value));
+    ui['photo-auto-strength'].addEventListener('click', runPhotoAutoStrength);
+    ui['photo-variants'].addEventListener('change', updatePhotoOutputSummary);
+    ui['photo-reset-settings'].addEventListener('click', () => {
+      setPhotoSettings(PHOTO_DEFAULT_SETTINGS);
+      if (state.photoPreviewMode) schedulePhotoPreview(0);
+    });
+    ui['photo-tune-btn'].addEventListener('click', () => { if (isPhotoMaterialMode()) showPhotoPreviewView(true); });
     ui['photo-reapply-btn'].addEventListener('click', reapplyPhotoSettings);
     ui['photo-preview-back'].addEventListener('click', photoPreviewBack);
     ui['photo-preview-map'].addEventListener('change', () => { if (state.photoPreviewMode) schedulePhotoPreview(0); });
@@ -3964,6 +4195,7 @@ void main() {
     }
     setPointFilter(false);
 
+    loadPhotoPresets();
     refreshHealth();
     refreshHistory();
   }

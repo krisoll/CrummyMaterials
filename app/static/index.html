@@ -225,17 +225,25 @@
             <span class="eyebrow">PHOTO</span>
             <h2>Photo material</h2>
           </div>
-          <p class="photo-material-lede">Uses the cropped photo as Base Color, makes it seamlessly tileable, and derives the rest of the PBR maps locally. No AI render, seeds, steps or guidance are involved.</p>
+          <p class="photo-material-lede">Uses the cropped photo as Base Color, makes it seamlessly tileable, and derives the rest of the PBR maps locally. No AI render, steps or guidance are involved.</p>
           <div class="photo-material-maps" aria-label="Generated maps">
             <span>Base Color</span><span>Normal</span><span>Height</span><span>Roughness</span><span>AO</span><span>ORM</span>
+          </div>
+          <div class="field">
+            <label class="field-label" for="photo-variants">Variants per material</label>
+            <select id="photo-variants">
+              <option value="1" selected>1 variant (single material)</option>
+              <option value="2">2 variants</option>
+              <option value="4">4 variants</option>
+            </select>
           </div>
           <button type="button" class="primary-btn" id="generate-photo-btn">
             <span id="generate-photo-label">Create seamless material</span>
             <span class="primary-arrow" aria-hidden="true">&rarr;</span>
           </button>
           <div class="inline-error" id="photo-form-error" hidden></div>
-          <div class="output-summary" id="photo-output-summary">1 material &middot; 512 &times; 512 native &middot; no seed, steps or AI render</div>
-          <p class="note">Add a reference image above (drag-and-drop or click to browse), adjust its crop, then create the material. The output size buttons in the Inspector resize the finished maps afterwards.</p>
+          <div class="output-summary" id="photo-output-summary">1 material &middot; 512 &times; 512 native &middot; deterministic</div>
+          <p class="note">Add a reference image above (drag-and-drop or click to browse), adjust its crop, then create the material. Raise <strong>Variation</strong> (and reroll the seed) to get different results from the same photo; each variant uses seed + index. The output size buttons in the Inspector resize the finished maps afterwards.</p>
         </section>
 
         <section class="panel photo-settings-panel" id="photo-settings-panel" hidden>
@@ -244,9 +252,52 @@
             <h2>Seamless settings</h2>
           </div>
           <div class="field">
-            <label class="field-label" for="photo-seam">Seam strength <span class="value" id="photo-seam-value">100%</span></label>
-            <input type="range" id="photo-seam" min="0" max="100" step="1" value="100">
+            <label class="field-label" for="photo-preset">Algorithm preset</label>
+            <select id="photo-preset">
+              <option value="">Custom</option>
+            </select>
           </div>
+          <div class="photo-seed-row">
+            <div class="field photo-seed-field">
+              <label class="field-label" for="photo-seed">Seed</label>
+              <input type="number" id="photo-seed" min="0" max="4294967295" step="1" value="0">
+            </div>
+            <button type="button" class="ghost-btn" id="photo-seed-dice" title="Reroll the seed">Reroll</button>
+          </div>
+          <div class="field">
+            <label class="field-label" for="photo-variation">Variation <span class="value" id="photo-variation-value">0%</span></label>
+            <input type="range" id="photo-variation" min="0" max="100" step="5" value="0">
+          </div>
+          <div class="photo-subhead">CORRECTION</div>
+          <div class="field">
+            <label class="field-label" for="photo-seam">Seam strength <span class="value" id="photo-seam-value">100%</span></label>
+            <div class="photo-inline-control">
+              <input type="range" id="photo-seam" min="0" max="100" step="1" value="100">
+              <button type="button" class="ghost-btn" id="photo-auto-strength" title="Find the lowest seam strength that reaches a good seam verdict">Auto</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="photo-band">Correction band <span class="value" id="photo-band-value">100%</span></label>
+            <input type="range" id="photo-band" min="5" max="100" step="5" value="100">
+          </div>
+          <div class="field">
+            <label class="field-label" for="photo-taper">Edge taper <span class="value" id="photo-taper-value">25%</span></label>
+            <input type="range" id="photo-taper" min="0" max="50" step="5" value="25">
+          </div>
+          <div class="field">
+            <label class="field-label" for="photo-colorspace">Color space</label>
+            <select id="photo-colorspace">
+              <option value="srgb" selected>sRGB (legacy)</option>
+              <option value="linear">Linear light</option>
+            </select>
+          </div>
+          <label class="photo-check"><input type="checkbox" id="photo-preserve-color"> <span>Preserve color (histogram match)</span></label>
+          <label class="photo-check"><input type="checkbox" id="photo-align-seam"> <span>Align seam (roll to best wrap edge)</span></label>
+          <div class="field">
+            <label class="field-label" for="photo-delight">De-light <span class="value" id="photo-delight-value">0%</span></label>
+            <input type="range" id="photo-delight" min="0" max="100" step="5" value="0">
+          </div>
+          <div class="photo-subhead">SURFACE</div>
           <div class="field">
             <label class="field-label" for="photo-detail">Detail radius <span class="value" id="photo-detail-value">3%</span></label>
             <input type="range" id="photo-detail" min="1" max="10" step="0.5" value="3">
@@ -272,7 +323,7 @@
             <button type="button" class="ghost-btn" id="photo-tune-btn">Tune preview</button>
             <button type="button" class="primary-btn" id="photo-reapply-btn" hidden><span id="photo-reapply-label">Re-apply to material</span></button>
           </div>
-          <p class="note">Seam strength 100% makes the photo mathematically seamless; lower values keep more original low-frequency shading. The viewport previews the 2 x 2 tiled result live. Re-apply rebuilds an existing material from its stored photo without running the model.</p>
+          <p class="note">Seam strength 100% makes the photo mathematically seamless; lower values keep more original low-frequency shading. <strong>Auto</strong> finds the lowest strength that still reaches a good seam verdict. The viewport previews the 2 x 2 tiled result live; the badge shows the Base Color seam verdict. With Variation above 0 the same seed always gives the same result. Re-apply rebuilds the selected material from its stored photo without running the AI model.</p>
         </section>
 
         <section class="panel palette-panel">
@@ -346,6 +397,7 @@
                 <h2>Live preview</h2>
               </div>
               <div class="viewer-tools">
+                <span id="photo-seam-badge" class="verdict check" title="Base Color seam verdict for the tiled preview"><i></i><span id="photo-seam-badge-label">Seam ?</span></span>
                 <select id="photo-preview-map" aria-label="Preview map">
                   <option value="basecolor">Base Color</option>
                   <option value="normal">Normal</option>
