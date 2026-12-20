@@ -18,7 +18,7 @@ Switch tools with the tabs in the top-left of the header.
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
 implementation and supplies the GPU worker modules. Git repository:
-<https://github.com/krisoll/local-studio>.
+<https://github.com/krisoll/CrummyMaterials>.
 
 | Piece | Where | Role |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Installers are written to `target\release\bundle\` (NSIS `*-setup.exe` and
 MSI). Pushing a tag such as `v0.12.0` runs
 `.github/workflows/release.yml`, which runs the Rust tests, builds the
 installers on Windows, and publishes them to
-[GitHub Releases](https://github.com/krisoll/local-studio/releases). Updates
+[GitHub Releases](https://github.com/krisoll/CrummyMaterials/releases). Updates
 are distributed from that repository/releases page (`git pull` for source
 users, download the new installer for desktop users).
 
