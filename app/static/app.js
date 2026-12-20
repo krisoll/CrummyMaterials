@@ -104,6 +104,8 @@
     promptMode: 'text',
     mode: 'lcm',
     size: DEFAULT_SIZE,
+    generationSize: 512,
+    resizing: false,
     referenceFile: null,
     referenceUrl: null,
     referenceSource: null,
@@ -154,6 +156,7 @@
     'crop-free-center', 'crop-free-full', 'crop-free-reset',
     'crop-source-info', 'crop-output-info', 'crop-center', 'crop-max', 'crop-cancel', 'crop-apply',
     'negative-prompt', 'mode-tabs', 'size-tabs', 'size-value', 'size-note',
+    'generation-size-tabs', 'generation-size-value', 'generation-size-note',
     'seed', 'random-seed', 'candidates', 'steps',
     'guidance', 'guidance-value', 'generate-btn', 'generate-label', 'form-error', 'output-summary',
     'palette-file', 'palette-drop', 'palette-empty', 'palette-loaded', 'palette-swatches',
@@ -656,7 +659,8 @@
     form.append('candidates', String(candidates));
     form.append('steps', String(steps));
     form.append('guidance', String(guidance));
-    form.append('size', String(state.size));
+    form.append('render_size', String(state.generationSize));
+    form.append('size', String(state.generationSize));
     form.append('tileable', 'true');
 
     state.activeJobId = 'submitting';
@@ -817,6 +821,7 @@
     ui['selected-candidate-title'].textContent = candidateTitle(cand);
     if (!MAP_BY_KEY[state.mapKey]) state.mapKey = 'basecolor';
     updateResultMeta(state.job);
+    syncSizeUI(candidateSize(cand));
     renderMapTabs(cand);
     renderMapStage(cand);
     renderSeamTable(cand);
@@ -1018,23 +1023,67 @@
   }
 
   function updateOutputSummary() {
-    const size = state.size;
-    const info = SIZE_INFO[size] || SIZE_INFO[DEFAULT_SIZE];
-    ui['output-summary'].textContent = `${size} × ${size} · ${info.short} · 5 PBR maps + AO + ORM`;
+    const gen = Number(state.generationSize) || 512;
+    const out = Number(state.size) || gen;
+    ui['output-summary'].textContent = `Generate at ${gen} x ${gen} native -> resize output to ${out} x ${out} - 5 PBR maps + AO + ORM`;
   }
-
-  function setSize(size) {
+  function setGenerationSize(size) {
     const value = Number(size);
-    if (!SIZE_INFO[value]) return;
+    if (![512, 768, 1024].includes(value)) return;
+    state.generationSize = value;
+    for (const btn of ui['generation-size-tabs'].querySelectorAll('[data-generation-size]')) {
+      const on = Number(btn.dataset.generationSize) === value;
+      btn.classList.toggle('active', on); btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (ui['generation-size-value']) ui['generation-size-value'].textContent = `${value} x ${value}`;
+    if (ui['generation-size-note']) ui['generation-size-note'].textContent = value === 512 ? 'Native 512 x 512 render (training resolution, fastest).' : `Native ${value} x ${value} render with patched attention${value === 1024 ? ' - heavy on 12 GB VRAM.' : ' - more detail than 512.'}`;
+    updateOutputSummary();
+  }
+  function syncSizeUI(size) {
+    const value = Number(size); if (!SIZE_INFO[value]) return;
     state.size = value;
     for (const btn of ui['size-tabs'].querySelectorAll('[data-size]')) {
       const on = Number(btn.dataset.size) === value;
-      btn.classList.toggle('active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.classList.toggle('active', on); btn.setAttribute('aria-selected', on ? 'true' : 'false');
     }
-    ui['size-value'].textContent = `${value} × ${value}`;
-    ui['size-note'].textContent = SIZE_INFO[value].note;
-    updateOutputSummary();
+    ui['size-value'].textContent = `${value} x ${value}`;
+    const cand = currentCandidate();
+    const native = cand ? (Number(cand.render_size) || Number(cand.generator && cand.generator.render_size) || 512) : null;
+    const pal = cand && cand.palette && Number(cand.palette.colors) > 0;
+    let note;
+    if (!cand) note = 'Generate a material, then click a size to resize it from its untouched native maps.';
+    else if (!native || value === native) note = `Native ${value} x ${value} maps from generation. Click another size to resize from these originals.`;
+    else note = `${value} x ${value} ${value < native ? 'downscaled' : 'upscaled'} from native ${native} px maps${pal ? '; palette re-dithered at the new size' : ''}. Originals are kept, so repeated resizes never compound.`;
+    ui['size-note'].textContent = note; updateOutputSummary();
+  }
+  function setSize(size) {
+    const value = Number(size); if (!SIZE_INFO[value]) return;
+    syncSizeUI(value);
+    const job = state.job, cand = currentCandidate();
+    if (!job || job.status !== 'complete' || !cand) return;
+    const native = Number(cand.render_size) || Number(cand.generator && cand.generator.render_size) || 512;
+    if (value === (Number(cand.size) || native)) return;
+    resizeCandidate(value);
+  }
+  async function resizeCandidate(size) {
+    const job = state.job, cand = currentCandidate();
+    if (!job || job.status !== 'complete' || !cand || state.resizing) return;
+    const jobId = job.id, index = state.selectedIndex;
+    state.resizing = true; ui['size-tabs'].classList.add('busy');
+    ui['size-note'].textContent = `Resizing material to ${size} x ${size} from native maps...`;
+    cancelPalettePreview();
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/candidates/${index}/resize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ size }) });
+      let data = null; try { data = await res.json(); } catch (_) { data = null; }
+      if (!res.ok) throw new Error(formatApiError(data, res.status));
+      if (!state.job || state.job.id !== jobId) return;
+      state.job = data; state.resizing = false; ui['size-tabs'].classList.remove('busy');
+      renderCandidateGrid(); renderDetail(); renderPaletteUI(); updatePaletteButtons(); refreshHistory();
+      document.dispatchEvent(new CustomEvent('studio:dirty'));
+    } catch (err) {
+      state.resizing = false; ui['size-tabs'].classList.remove('busy'); syncSizeUI(candidateSize(cand));
+      ui['size-note'].textContent = (err && err.message) ? err.message : 'Resize failed.';
+    }
   }
 
   const CROP_OUTPUT_SIZES = [256, 512, 1024];
@@ -2667,12 +2716,24 @@
         cropMeta = { mode: 'square', sx, sy, size, outputSize: c.outputSize };
       } else {
         const area = P.quadArea(c.corners);
-        const ratio = Math.sqrt(area) / c.outputSize;
-        const samples = ratio > 1.35 ? 2 : 1;
-        if (!P.renderWarp(ctx, c.sampler, c.corners, out.width, out.height, samples)) {
-          reject(new Error('Could not transform the crop.'));
-          return;
+        // Resize pass: warp the perspective crop once into a cached high-resolution
+        // master (1024..2048), then let the 256/512/1024 size buttons resample it.
+        const cacheSide = clamp(Math.ceil(Math.sqrt(area)), 1024, 2048);
+        const cacheKey = JSON.stringify([c.source.url, c.corners.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100])]);
+        if (!state.freeWarpCache || state.freeWarpCache.key !== cacheKey) {
+          const master = document.createElement('canvas');
+          master.width = cacheSide;
+          master.height = cacheSide;
+          const mctx = master.getContext('2d');
+          if (!mctx || !P.renderWarp(mctx, c.sampler, c.corners, cacheSide, cacheSide, 1)) {
+            reject(new Error('Could not transform the crop.'));
+            return;
+          }
+          state.freeWarpCache = { key: cacheKey, canvas: master };
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(state.freeWarpCache.canvas, 0, 0, out.width, out.height);
         cropMeta = {
           mode: 'free',
           corners: c.corners.map(([x, y]) => [
@@ -2916,7 +2977,11 @@
       if (btn) setMode(btn.dataset.mode);
     });
 
-    // Texture size
+    ui['generation-size-tabs'].addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-generation-size]');
+      if (btn) setGenerationSize(Number(btn.dataset.generationSize));
+    });
+    // Output size (post-generation resize)
     ui['size-tabs'].addEventListener('click', (e) => {
       const btn = e.target.closest('[data-size]');
       if (btn) setSize(Number(btn.dataset.size));
@@ -3592,7 +3657,8 @@ void main() {
   function init() {
     bindControls();
     setMode('lcm');
-    setSize(DEFAULT_SIZE);
+    setGenerationSize(512);
+    syncSizeUI(DEFAULT_SIZE);
     setPromptMode('text');
     setReferenceMode('ai');
     updateGuidanceUI();

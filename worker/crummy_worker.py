@@ -170,7 +170,10 @@ def handle_generate(request_id: str, request: dict) -> None:
         ref_raw = request.get("reference_path")
         reference_path = Path(ref_raw) if ref_raw else None
 
-        size = int(params.get("size", 512))
+        render_size = int(params.get("render_size", params.get("size", 512)))
+        if render_size not in (512, 768, 1024):
+            render_size = 512
+        size = render_size
         faithful = str(params.get("reference_mode", "ai")) == "faithful"
         total = int(params.get("candidates", 4))
         base_seed = int(params.get("seed", 0))
@@ -195,7 +198,7 @@ def handle_generate(request_id: str, request: dict) -> None:
             if faithful:
                 if reference_path is None or not reference_path.is_file():
                     raise FileNotFoundError("Reference image is missing for faithful mode.")
-                maps, elapsed, info = generate_faithful_material(reference_path, size)
+                maps, elapsed, info = generate_faithful_material(reference_path, 512)
                 info = {
                     "mode": "faithful",
                     "steps": 0,

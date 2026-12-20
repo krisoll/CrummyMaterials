@@ -181,18 +181,13 @@
           </div>
 
           <div class="field">
-            <span class="field-label">Texture size <span class="value" id="size-value">512 × 512</span></span>
-            <div class="size-grid" id="size-tabs" role="tablist" aria-label="Texture size">
-              <button type="button" class="size-btn" data-size="64" role="tab" aria-selected="false" title="64 × 64 output — downscaled from 512 × 512">64<small>from 512</small></button>
-              <button type="button" class="size-btn" data-size="128" role="tab" aria-selected="false" title="128 × 128 output — downscaled from 512 × 512">128<small>from 512</small></button>
-              <button type="button" class="size-btn" data-size="256" role="tab" aria-selected="false" title="256 × 256 output — downscaled from 512 × 512">256<small>from 512</small></button>
-              <button type="button" class="size-btn active" data-size="512" role="tab" aria-selected="true" title="512 × 512 output — native StableMaterials render">512<small>native</small></button>
-              <button type="button" class="size-btn" data-size="768" role="tab" aria-selected="false" title="768 × 768 output — native render with patched attention">768<small>native</small></button>
-              <button type="button" class="size-btn" data-size="1024" role="tab" aria-selected="false" title="1024 × 1024 output — native render with patched attention">1024<small>native</small></button>
-              <button type="button" class="size-btn" data-size="1536" role="tab" aria-selected="false" title="1536 × 1536 output — upscaled from 1024 × 1024">1536<small>upscaled</small></button>
-              <button type="button" class="size-btn" data-size="2048" role="tab" aria-selected="false" title="2048 × 2048 output — upscaled from 1024 × 1024">2048<small>upscaled</small></button>
+            <span class="field-label">Generation resolution <span class="value" id="generation-size-value">512 &times; 512</span></span>
+            <div class="segmented" id="generation-size-tabs" role="tablist" aria-label="Generation resolution">
+              <button type="button" class="seg-btn active" data-generation-size="512" aria-selected="true">512 <small>native &middot; fastest</small></button>
+              <button type="button" class="seg-btn" data-generation-size="768" aria-selected="false">768 <small>patched &middot; more detail</small></button>
+              <button type="button" class="seg-btn" data-generation-size="1024" aria-selected="false">1024 <small>patched &middot; heavy VRAM</small></button>
             </div>
-            <p class="size-note" id="size-note">Native 512 × 512 render — the model's training resolution and the fastest option.</p>
+            <p class="size-note" id="generation-size-note">StableMaterials renders at this native resolution. Resize the finished maps afterwards with Output size.</p>
           </div>
 
           <div class="control-grid">
@@ -374,6 +369,23 @@
       </main>
       <div class="dock-splitter" data-split="right" role="separator" aria-orientation="vertical" title="Drag to resize the inspector dock"></div>
       <aside class="right-dock dock-right" id="pbr-right-dock" aria-label="Map inspector and history">
+          <section class="panel output-size-panel" id="output-size-panel">
+            <div class="panel-head compact">
+              <span class="eyebrow">RESIZE</span>
+              <h2>Output size</h2>
+            </div>
+            <div class="size-grid" id="size-tabs" role="tablist" aria-label="Output size">
+              <button type="button" class="size-btn" data-size="64" role="tab" aria-selected="false" title="Resize material to 64 &times; 64 output">64<small>from 512</small></button>
+              <button type="button" class="size-btn" data-size="128" role="tab" aria-selected="false" title="Resize material to 128 &times; 128 output">128<small>from 512</small></button>
+              <button type="button" class="size-btn" data-size="256" role="tab" aria-selected="false" title="Resize material to 256 &times; 256 output">256<small>from 512</small></button>
+              <button type="button" class="size-btn active" data-size="512" role="tab" aria-selected="true" title="Resize material to 512 &times; 512 output">512<small>native</small></button>
+              <button type="button" class="size-btn" data-size="768" role="tab" aria-selected="false" title="Resize material to 768 &times; 768 output">768<small>native</small></button>
+              <button type="button" class="size-btn" data-size="1024" role="tab" aria-selected="false" title="Resize material to 1024 &times; 1024 output">1024<small>native</small></button>
+              <button type="button" class="size-btn" data-size="1536" role="tab" aria-selected="false" title="Resize material to 1536 &times; 1536 output">1536<small>upscaled</small></button>
+              <button type="button" class="size-btn" data-size="2048" role="tab" aria-selected="false" title="Resize material to 2048 &times; 2048 output">2048<small>upscaled</small></button>
+            </div>
+            <p class="size-note" id="size-note">Generate a material, then click a size to resize it from its untouched native maps.</p>
+          </section>
         <div class="maps-column">
               <div class="maps-head">
                 <div>
@@ -636,6 +648,17 @@
             <div><dt>Feather</dt><dd id="bg-inspector-feather">0 px</dd></div>
             <div><dt>Palette</dt><dd id="bg-inspector-palette">None</dd></div>
           </dl>
+          <div class="field bg-output-field">
+            <label class="field-label" for="bg-output-size">Output size</label>
+            <select id="bg-output-size" aria-label="Cutout output size">
+              <option value="0">Original resolution</option>
+              <option value="512">512 px (longest side)</option>
+              <option value="1024">1024 px (longest side)</option>
+              <option value="1536">1536 px (longest side)</option>
+              <option value="2048">2048 px (longest side)</option>
+            </select>
+            <p class="reference-strength-note">Non-destructive resize of the original cutout and mask; palette and edges re-apply after resizing.</p>
+          </div>
           <p class="note">Live values for the open cutout. Use the toolbar above the preview to switch between before/after, cutout and mask, and to pick a backdrop.</p>
         </section>
           <section class="panel history-panel">

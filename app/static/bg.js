@@ -74,7 +74,7 @@
     'bg-img-cutout', 'bg-compare-divider', 'bg-compare-tag-before', 'bg-compare-tag-after',
     'bg-stage-help',
     'bg-inspector-file', 'bg-inspector-size', 'bg-inspector-model',
-    'bg-inspector-erode', 'bg-inspector-feather', 'bg-inspector-palette',
+    'bg-inspector-erode', 'bg-inspector-feather', 'bg-inspector-palette', 'bg-output-size',
   ];
   const ui = Object.fromEntries(IDS.map((id) => [id, document.getElementById(id)]));
 
@@ -476,6 +476,7 @@
     if (!r) {
       ui['bg-inspector-file'].textContent = '\u2014';
       ui['bg-inspector-size'].textContent = '\u2014';
+      if (ui['bg-output-size']) ui['bg-output-size'].value = '0';
       ui['bg-inspector-model'].textContent = 'RMBG-2.0 \u00b7 local GPU';
       ui['bg-inspector-erode'].textContent = '0 px';
       ui['bg-inspector-feather'].textContent = '0 px';
@@ -483,7 +484,12 @@
       return;
     }
     ui['bg-inspector-file'].textContent = r.filename || '\u2014';
-    ui['bg-inspector-size'].textContent = `${r.width} \u00d7 ${r.height} px`;
+    const ow = Number(r.output_width) || r.width;
+    const oh = Number(r.output_height) || r.height;
+    ui['bg-inspector-size'].textContent = (ow !== r.width || oh !== r.height)
+      ? `${ow} \u00d7 ${oh} px (from ${r.width} \u00d7 ${r.height})`
+      : `${r.width} \u00d7 ${r.height} px`;
+    if (ui['bg-output-size']) ui['bg-output-size'].value = String(Number(r.output_size) || 0);
     const device = state.status && state.status.device === 'cuda' ? 'CUDA fp16' : 'CPU';
     ui['bg-inspector-model'].textContent = `RMBG-2.0 \u00b7 ${device} \u00b7 ${formatSeconds(r.seconds)}`;
     const erode = state.erode > 0 ? `+${state.erode} px` : (state.erode < 0 ? `${state.erode} px` : '0 px');
@@ -1609,6 +1615,25 @@
     });
 
     // History
+    ui['bg-output-size'].addEventListener('change', async () => {
+      if (!state.result || state.busy) return;
+      const chosen = Number(ui['bg-output-size'].value) || 0;
+      const size = chosen > 0 ? chosen : null;
+      try {
+        const res = await fetch(`/api/bg/results/${encodeURIComponent(state.result.id)}/resize`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ size }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(formatApiError(data, res.status));
+        state.result = data;
+        state.history = state.history.map((h) => (h.id === data.id ? data : h));
+        renderResultMeta(); renderDownloads(); refreshEdgeImages(); renderHistory();
+        document.dispatchEvent(new CustomEvent('studio:dirty'));
+      } catch (err) {
+        renderInspector();
+        showError(err && err.message ? err.message : 'Resize failed.');
+      }
+    });
     ui['bg-history'].addEventListener('click', (e) => {
       const del = e.target.closest('[data-delete-id]');
       if (del) {

@@ -13,7 +13,7 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.15.1)
+## Rust + Tauri app (0.16.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -99,6 +99,10 @@ after closing the app unless you explicitly save or export it.
 - **Legacy overrides** ? `CRUMMY_OUTPUT_DIR` / `CRUMMY_BG_OUTPUT_DIR` remain
   explicit persistent overrides for tests or reference setups; when set, those
   folders are not treated as cache and are never auto-cleared.
+
+### Generation resolution vs output resize (0.16.0)
+
+Texture Generator now chooses a **Generation resolution** (512 native, 768 or 1024 patched) that only affects the StableMaterials render. Every candidate keeps untouched native maps in `.native/` and starts at that native size. **Output size** buttons in the inspector (64?2048) resize the finished material live from those originals, re-derive normals/AO/ORM and seam scores, and re-apply/dither the active palette at the new size; the model is not re-run and repeated resizes never compound. Job ZIPs exclude `.native`/`.source`; `.crummy` projects include them so resizing still works after reopening. Background Remover cutouts get a non-destructive **Output size** selector (longest side; original preserved, palette/edges re-applied after resize). In the crop editor, 256/512/1024 now resample a cached high-resolution perspective warp instead of re-warping each time.
 
 ### Auto-update (0.15.0)
 
@@ -218,7 +222,7 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.15.1 Rust app
+### Known gaps in the 0.16.0 Rust app
 
 - The Background Remover's initial `remove_background_components` inference
   and model download still run in the Python worker. Moving RMBG-2.0 itself to
@@ -897,7 +901,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.15.1.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.16.0.zip
 ```
 
 ## Notes and limitations

@@ -8,6 +8,7 @@ pub mod app;
 pub mod bg_store;
 pub mod config;
 pub mod jobs;
+pub mod material_export;
 pub mod palette;
 pub mod postprocess;
 pub mod projects;

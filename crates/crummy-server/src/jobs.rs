@@ -108,6 +108,8 @@ pub struct JobParams {
     pub tileable: bool,
     #[serde(default = "default_size")]
     pub size: u32,
+    #[serde(default = "default_render_size")]
+    pub render_size: u32,
     #[serde(default = "default_reference_mode")]
     pub reference_mode: String,
     #[serde(default)]
@@ -147,6 +149,9 @@ fn default_true() -> bool {
 fn default_size() -> u32 {
     DEFAULT_SIZE
 }
+fn default_render_size() -> u32 {
+    512
+}
 fn default_reference_mode() -> String {
     "ai".to_string()
 }
@@ -175,6 +180,7 @@ impl Default for JobParams {
             guidance: default_guidance(),
             tileable: true,
             size: default_size(),
+            render_size: default_render_size(),
             reference_mode: default_reference_mode(),
             guide_prompt: String::new(),
             guide_strength: default_guide_strength(),
@@ -284,7 +290,10 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
         let path = entry.path();
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
-            if entry.file_name().to_string_lossy() == crate::config::SOURCE_DIR_NAME {
+            let dir_name = entry.file_name().to_string_lossy().to_string();
+            if dir_name == crate::config::SOURCE_DIR_NAME
+                || dir_name == crate::material_export::NATIVE_DIR
+            {
                 continue;
             }
             collect_files(&path, out)?;

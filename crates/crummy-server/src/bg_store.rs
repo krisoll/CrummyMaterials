@@ -54,6 +54,8 @@ pub struct BgMeta {
     pub filename: String,
     pub width: u32,
     pub height: u32,
+    #[serde(default)]
+    pub output_size: Option<u32>,
     pub seconds: f64,
     pub model: String,
     pub created_at: String,
@@ -78,6 +80,9 @@ impl BgMeta {
         // The flattened extras were merged in; rebuild explicitly so the URL
         // fields stay at the end and `palette` is always present.
         map.remove("extra");
+        let (ow, oh) = effective_dims(self.width, self.height, self.output_size);
+        map.insert("output_width".into(), json!(ow));
+        map.insert("output_height".into(), json!(oh));
         map.insert("palette".into(), json!(self.palette));
         map.insert(
             "urls".into(),
@@ -92,6 +97,21 @@ impl BgMeta {
         );
         Value::Object(map)
     }
+}
+
+pub fn effective_dims(width: u32, height: u32, output_size: Option<u32>) -> (u32, u32) {
+    let Some(max_side) = output_size else {
+        return (width, height);
+    };
+    let longest = width.max(height).max(1);
+    if longest == max_side {
+        return (width, height);
+    }
+    let scale = max_side as f64 / longest as f64;
+    (
+        ((width as f64 * scale).round() as u32).max(1),
+        ((height as f64 * scale).round() as u32).max(1),
+    )
 }
 
 fn valid_id(id: &str) -> bool {
@@ -420,6 +440,7 @@ impl BGStore {
             },
             width: rgb_img.width(),
             height: rgb_img.height(),
+            output_size: None,
             seconds: (seconds * 1000.0).round() / 1000.0,
             model: "RMBG-2.0".to_string(),
             created_at: crate::config::utc_now(),
@@ -508,6 +529,14 @@ impl BGStore {
         let mask = image::open(folder.join("mask.png"))
             .map_err(|_| BgError::NotFound)?
             .to_luma8();
+        if let Some(max_side) = meta.output_size {
+            let (tw, th) = effective_dims(rgb.width(), rgb.height(), Some(max_side));
+            if tw != rgb.width() || th != rgb.height() {
+                let rgb_resized = crate::material_export::resize_rgb(&rgb, tw, th);
+                let mask_resized = crate::material_export::resize_gray8(&mask, tw, th);
+                return Ok((rgb_resized, mask_resized, meta));
+            }
+        }
         Ok((rgb, mask, meta))
     }
 
@@ -537,6 +566,27 @@ impl BGStore {
             }
         }
         (rgb.clone(), None)
+    }
+
+    /// Set the non-destructive output size (longest side, aspect preserved); `None` restores original.
+    pub fn set_output_size(
+        &self,
+        result_id: &str,
+        output_size: Option<u32>,
+    ) -> Result<Value, BgError> {
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| BgError::Message("lock failed".into()))?;
+        let folder = self.dir(result_id)?;
+        let mut meta = self.read_meta(&folder)?;
+        meta.output_size = output_size;
+        meta.thumb_version = version();
+        self.write_meta(&folder, &meta)?;
+        let (rgb, mask, _) = self.load(result_id)?;
+        let (base, _colors) = self.reduced_rgb(&folder, &rgb, &meta);
+        save_rgba_retry(&folder.join("thumb.png"), &make_thumb(&base, &mask))?;
+        Ok(meta.public())
     }
 
     pub fn palette_png_path(&self, result_id: &str) -> Result<PathBuf, BgError> {

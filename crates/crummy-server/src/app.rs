@@ -58,6 +58,7 @@ pub struct AppStateInner {
     pub worker: Worker,
     pub queue_tx: mpsc::UnboundedSender<String>,
     pub updates: Option<crate::updates::UpdateHandle>,
+    pub resize_lock: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone)]
@@ -102,6 +103,7 @@ impl AppState {
                 worker,
                 queue_tx,
                 updates,
+                resize_lock: tokio::sync::Mutex::new(()),
             }),
         };
         let queue_state = state.clone();
@@ -511,6 +513,8 @@ async fn health(State(state): State<AppState>) -> Response {
         "model_card": MODEL_README_URL,
         "native_size": NATIVE_SIZE,
         "sizes": SUPPORTED_SIZES,
+        "generation_sizes": [512, 768, 1024],
+        "default_render_size": 512,
         "busy": busy,
         "output_dir": state.inner.paths.output_dir,
         "bg_output_dir": state.inner.paths.bg_output_dir,
@@ -571,6 +575,25 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
     let mut steps = parse_field::<i64>(fields, "steps", 0)?;
     let guidance = parse_field::<f64>(fields, "guidance", 7.5)?;
     let size = parse_field::<i64>(fields, "size", DEFAULT_SIZE as i64)?;
+    let requested_render = match fields.get("render_size") {
+        Some(text) => text
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| api_error(StatusCode::BAD_REQUEST, "Invalid value for render_size."))?,
+        None => {
+            if size == 768 || size == 1024 {
+                size
+            } else {
+                512
+            }
+        }
+    };
+    if !matches!(requested_render, 512 | 768 | 1024) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "render_size must be one of: 512, 768, 1024.",
+        ));
+    }
     let reference_mode = field_str(fields, "reference_mode", "ai")
         .trim()
         .to_lowercase();
@@ -644,6 +667,9 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         ));
     }
 
+    // New flow: generation always starts at its native render size; output
+    // size changes happen afterwards through the live resize endpoint.
+    let size = requested_render;
     if steps <= 0 {
         steps = if mode == "lcm" { 4 } else { 50 };
     }
@@ -724,6 +750,7 @@ async fn create_job_inner(state: AppState, upload: FormUpload) -> ApiResult<Resp
         guidance,
         tileable,
         size: size as u32,
+        render_size: size as u32,
         reference_mode,
         guide_prompt,
         guide_strength,
@@ -1125,6 +1152,12 @@ async fn run_job(job_id: &str, state: &AppState) {
                             }
                             Some("candidate") => {
                                 if let Some(candidate) = value.get("candidate") {
+                                    if let Some(folder) = candidate.get("folder").and_then(|v| v.as_str()) {
+                                        let cand_dir = state.inner.paths.output_dir.join(folder);
+                                        if let Err(err) = crate::material_export::ensure_native_backup(&cand_dir) {
+                                            eprintln!("[native] {err}");
+                                        }
+                                    }
                                     let idx = candidate.get("index").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
                                     let progress = 0.05 + 0.9 * (idx as f64 / total as f64);
                                     state.inner.jobs.add_candidate(job_id, candidate.clone(), progress);
@@ -1931,6 +1964,229 @@ async fn project_new_inner(state: AppState, body: &Value) -> ApiResult<Response>
 }
 
 // ---------------------------------------------------------------------------
+// Live resize (PBR material + BG cutout)
+// ---------------------------------------------------------------------------
+
+async fn resize_candidate(
+    State(state): State<AppState>,
+    AxPath((job_id, index)): AxPath<(String, usize)>,
+    Json(body): Json<Value>,
+) -> Response {
+    match resize_candidate_inner(state, job_id, index, body).await {
+        Ok(resp) => resp,
+        Err(resp) => resp,
+    }
+}
+
+async fn resize_candidate_inner(
+    state: AppState,
+    job_id: String,
+    index: usize,
+    body: Value,
+) -> ApiResult<Response> {
+    let target = body.get("size").and_then(|v| v.as_i64()).unwrap_or(0);
+    if !SUPPORTED_SIZES.iter().any(|s| *s as i64 == target) {
+        let allowed = SUPPORTED_SIZES
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            format!("size must be one of: {allowed}."),
+        ));
+    }
+    let target = target as u32;
+    let (_job, cand, cand_dir) = get_completed_candidate(&state, &job_id, index)?;
+    if state.inner.jobs.any_busy() {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "Wait for the current generation job to finish before resizing.",
+        ));
+    }
+    let _guard = state.inner.resize_lock.lock().await;
+    let native_size = cand
+        .get("render_size")
+        .and_then(|v| v.as_u64())
+        .or_else(|| cand.get("size").and_then(|v| v.as_u64()))
+        .unwrap_or(512) as u32;
+    let palette = if cand.get("palette").map(|v| v.is_object()).unwrap_or(false)
+        && cand_dir.join("palette.png").is_file()
+    {
+        crate::palette::read_palette_png(&cand_dir.join("palette.png"))
+            .ok()
+            .map(|colors| {
+                let info = &cand["palette"];
+                let pattern = info
+                    .get("pattern")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("bayer8")
+                    .to_string();
+                let scale = info.get("scale").and_then(|v| v.as_i64()).unwrap_or(1);
+                let strength = info.get("strength").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                (colors, pattern, scale, strength)
+            })
+    } else {
+        None
+    };
+    let palette_for_job = palette.clone();
+    let dir_for_job = cand_dir.clone();
+    let summary = tokio::task::spawn_blocking(move || {
+        crate::material_export::resize_material_candidate(
+            &dir_for_job,
+            target,
+            native_size,
+            palette_for_job.as_ref(),
+        )
+    })
+    .await
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let version = epoch_millis();
+    let folder = cand
+        .get("folder")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let maps_for_closure = json!({
+        "basecolor": format!("/outputs/{folder}/{BASECOLOR_FILE}?v={version}"),
+        "normal_opengl": format!("/outputs/{folder}/T_Material_Normal_OpenGL.png?v={version}"),
+        "normal_directx": format!("/outputs/{folder}/T_Material_Normal_DirectX.png?v={version}"),
+        "height": format!("/outputs/{folder}/T_Material_Height.png?v={version}"),
+        "height_8bit": format!("/outputs/{folder}/T_Material_Height_8bit.png?v={version}"),
+        "roughness": format!("/outputs/{folder}/T_Material_Roughness.png?v={version}"),
+        "metallic": format!("/outputs/{folder}/T_Material_Metallic.png?v={version}"),
+        "ao": format!("/outputs/{folder}/T_Material_AO.png?v={version}"),
+        "orm": format!("/outputs/{folder}/T_Material_ORM.png?v={version}"),
+    });
+    let seam = summary.seam.clone();
+    let normal_info = summary.normal.clone();
+    let resampled = target != native_size;
+    let mode_value = if target < native_size {
+        json!("down")
+    } else if target > native_size {
+        json!("up")
+    } else {
+        Value::Null
+    };
+    let mutation = state
+        .inner
+        .jobs
+        .mutate_job(&job_id, |job| -> Result<(), String> {
+            let cand_mut = job
+                .candidates
+                .get_mut(index)
+                .ok_or_else(|| "Candidate not found.".to_string())?;
+            cand_mut["maps"] = maps_for_closure.clone();
+            cand_mut["seam"] = seam.clone();
+            cand_mut["normal_convention"] = normal_info["convention"].clone();
+            cand_mut["normal_confidence"] = normal_info["confidence"].clone();
+            cand_mut["normal_corr_x"] = normal_info["corr_x"].clone();
+            cand_mut["size"] = json!(target);
+            cand_mut["render_size"] = json!(native_size);
+            cand_mut["resampled"] = json!(resampled);
+            cand_mut["resample_mode"] = mode_value.clone();
+            if cand_mut
+                .get("palette")
+                .map(|v| v.is_object())
+                .unwrap_or(false)
+            {
+                if let Some(p) = cand_mut.get_mut("palette").and_then(|v| v.as_object_mut()) {
+                    p.insert(
+                        "url".into(),
+                        json!(format!("/outputs/{folder}/palette.png?v={version}")),
+                    );
+                }
+            }
+            if let Some(g) = cand_mut
+                .get_mut("generator")
+                .and_then(|v| v.as_object_mut())
+            {
+                g.insert("size".into(), json!(target));
+                g.insert("resampled".into(), json!(resampled));
+                g.insert("resample_mode".into(), mode_value.clone());
+                if let Some(p) = g.get_mut("palette").and_then(|v| v.as_object_mut()) {
+                    p.remove("url");
+                }
+            }
+            Ok(())
+        });
+    match mutation {
+        Some(Ok(())) => {}
+        Some(Err(err)) => return Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, err)),
+        None => return Err(api_error(StatusCode::NOT_FOUND, "Job not found.")),
+    }
+    let job_after = state
+        .inner
+        .jobs
+        .get(&job_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Job not found."))?;
+    let cand_after = job_after
+        .candidates
+        .get(index)
+        .cloned()
+        .unwrap_or(Value::Null);
+    let material_path = cand_dir.join("material.json");
+    let mut material: Map<String, Value> = fs::read_to_string(&material_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    material.insert("maps".into(), cand_after["maps"].clone());
+    material.insert("seam".into(), cand_after["seam"].clone());
+    material.insert("palette".into(), cand_after["palette"].clone());
+    material.insert("normal".into(), cand_after["normal"].clone());
+    material.insert("size".into(), cand_after["size"].clone());
+    material.insert("render_size".into(), cand_after["render_size"].clone());
+    material.insert("resampled".into(), cand_after["resampled"].clone());
+    material.insert("resample_mode".into(), cand_after["resample_mode"].clone());
+    let text = serde_json::to_string_pretty(&Value::Object(material)).unwrap_or_default();
+    write_text_retry(&material_path, &text)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state
+        .inner
+        .jobs
+        .rebuild_archive(&job_id)
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let public = state
+        .inner
+        .jobs
+        .public_job(&job_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Job not found."))?;
+    Ok(json_ok(public))
+}
+
+async fn resize_bg_result(
+    State(state): State<AppState>,
+    AxPath(result_id): AxPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let size = match body.get("size") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_u64() {
+            Some(n) if SUPPORTED_SIZES.iter().any(|s| *s as u64 == n) => Some(n as u32),
+            Some(0) => None,
+            _ => {
+                let allowed = SUPPORTED_SIZES
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return api_error(
+                    StatusCode::BAD_REQUEST,
+                    format!("size must be one of: {allowed}."),
+                );
+            }
+        },
+    };
+    let _guard = state.inner.resize_lock.lock().await;
+    match state.inner.bg.set_output_size(&result_id, size) {
+        Ok(meta) => json_ok(meta),
+        Err(err) => bg_error_to_response(err, false),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Auto-update bridge (desktop app only)
 // ---------------------------------------------------------------------------
 
@@ -2223,6 +2479,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/projects/save", post(project_save))
         .route("/api/projects/open", post(project_open))
         .route("/api/projects/new", post(project_new))
+        .route(
+            "/api/jobs/{job_id}/candidates/{index}/resize",
+            post(resize_candidate),
+        )
+        .route("/api/bg/results/{result_id}/resize", post(resize_bg_result))
         .route("/api/updates/status", get(updates_status))
         .route("/api/updates/check", post(updates_check))
         .route("/api/updates/install", post(updates_install))
