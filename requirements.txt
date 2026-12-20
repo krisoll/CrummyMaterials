@@ -1,0 +1,14 @@
+# PyTorch is installed separately with the CUDA wheel (see README.md).
+diffusers==0.27.2
+transformers==4.40.2
+accelerate==0.29.3
+huggingface_hub==0.22.2
+safetensors==0.4.5
+timm==0.9.16
+kornia==0.7.4
+numpy==1.26.4
+Pillow==10.4.0
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+pytest==8.3.4

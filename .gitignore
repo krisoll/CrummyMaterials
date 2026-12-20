@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+models/
+outputs/
+bg_outputs/
+dist/
+target/
+*.zip
+.env

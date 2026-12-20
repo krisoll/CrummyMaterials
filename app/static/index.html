@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local Studio — PBR &amp; Background Remover</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314171c'/%3E%3Crect x='6' y='6' width='9' height='9' rx='2' fill='%23ff8a5b'/%3E%3Crect x='17' y='6' width='9' height='9' rx='2' fill='%2357b894'/%3E%3Crect x='6' y='17' width='9' height='9' rx='2' fill='%235f7fd8'/%3E%3Crect x='17' y='17' width='9' height='9' rx='2' fill='%23e5bd5a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+          <div>
+            <div class="brand-name">Local Studio</div>
+            <div class="brand-sub">PBR · BACKGROUND REMOVAL · LOCAL GPU</div>
+          </div>
+        </div>
+        <nav class="tool-tabs" role="tablist" aria-label="Tools">
+          <button type="button" class="tool-tab active" id="tab-pbr" role="tab" aria-selected="true" aria-controls="tool-pbr" data-tool="pbr">PBR Studio</button>
+          <button type="button" class="tool-tab" id="tab-bg" role="tab" aria-selected="false" aria-controls="tool-bg" data-tool="bg">Background Remover</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <div class="model-pill" id="model-pill" title="Model status">
+          <span class="status-dot" id="model-dot"></span>
+          <span id="model-pill-text">Checking model…</span>
+        </div>
+        <div class="model-pill" id="bg-model-pill" title="Background remover model status" hidden>
+          <span class="status-dot" id="bg-model-dot"></span>
+          <span id="bg-model-pill-text">Checking model…</span>
+        </div>
+        <a class="blender-link" id="blender-addon-link" href="/api/blender/addon.zip" download
+          title="Download the Blender 5.2 loader add-on (Local Studio) to load recent materials and cutouts. Install via Edit &gt; Preferences &gt; Get Extensions &gt; Install from Disk.">Blender add-on</a>
+        <div class="gpu-pill" id="gpu-pill" title="Inference device">GPU</div>
+      </div>
+    </header>
+
+    <div id="tool-pbr" class="tool-view" role="tabpanel" aria-labelledby="tab-pbr">
+    <div class="workspace">
+      <aside class="sidebar">
+        <section class="panel">
+          <div class="panel-head">
+            <span class="eyebrow">01</span>
+            <h2>Conditioning</h2>
+          </div>
+
+          <div class="segmented" id="prompt-mode-tabs" role="tablist" aria-label="Conditioning mode">
+            <button type="button" class="seg-btn active" data-prompt-mode="text">Text prompt</button>
+            <button type="button" class="seg-btn" data-prompt-mode="reference">Reference image</button>
+          </div>
+
+          <div id="text-mode">
+            <label class="field-label" for="prompt">Describe the material</label>
+            <textarea id="prompt" rows="4" maxlength="2000"
+              placeholder="Weathered red brick with pale lime mortar, subtle moss in the joints, even flat lighting"></textarea>
+            <div class="chips" id="sample-chips" aria-label="Example prompts"></div>
+          </div>
+
+          <div id="reference-mode" hidden>
+            <label class="field-label" for="reference-file">Reference image</label>
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload a reference image">
+              <input type="file" id="reference-file" accept="image/png,image/jpeg,image/webp" hidden>
+              <div id="dropzone-empty">
+                <div class="drop-icon" aria-hidden="true">＋</div>
+                <div><strong>Drop an image</strong> or click to browse</div>
+                <div class="hint">PNG, JPG, or WebP · max 12 MB</div>
+              </div>
+              <div id="dropzone-preview" hidden>
+                <img id="reference-preview" alt="Square reference crop preview">
+                <div class="reference-meta">
+                  <span id="reference-name"></span>
+                  <span class="reference-actions">
+                    <button type="button" class="link-btn" id="reference-edit">Adjust crop</button>
+                    <button type="button" class="link-btn" id="clear-reference">Remove</button>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="field reference-style-field">
+              <span class="field-label">Reference output</span>
+              <div class="segmented small" id="reference-style-tabs" role="tablist" aria-label="Reference output">
+                <button type="button" class="seg-btn active" data-reference-mode="ai" aria-selected="true">AI material</button>
+                <button type="button" class="seg-btn" data-reference-mode="faithful" aria-selected="false">Photo as base color</button>
+              </div>
+              <p class="reference-style-note" id="reference-style-note" hidden></p>
+            </div>
+            <div class="field reference-guide-field" id="reference-guide-field">
+              <label class="field-label" for="reference-prompt">Text guidance <span class="value">optional</span></label>
+              <textarea id="reference-prompt" rows="2" maxlength="2000"
+                placeholder="e.g. gray concrete pavers, dirt and dry grass in the joints, rough matte surface"></textarea>
+            </div>
+            <div class="field reference-strength-field" id="reference-strength-field" hidden>
+              <label class="field-label" for="reference-strength">Text guidance strength <span class="value" id="reference-strength-value">35% text · 65% image</span></label>
+              <input type="range" id="reference-strength" min="0" max="100" step="5" value="35" aria-label="Text guidance strength">
+              <p class="reference-strength-note" id="reference-strength-note">Standard mode guides with image and text as separate conditions; LCM blends them into one embedding.</p>
+            </div>
+            <p class="note">New images open a crop editor first; only that square crop is used. <strong>Free transform</strong> lets you drag the four corners onto a surface in perspective and shows a corrected square preview (with optional 2 x 2 tiling and 256/512/1024 output sizes). <strong>Square</strong> keeps the classic axis-aligned crop. <strong>AI material</strong> guides StableMaterials with the crop (plus optional text guidance) and does not preserve the layout. <strong>Photo as base color</strong> uses the cropped photo itself as a seamless Base Color and derives the other maps from it, without the model.</p>
+          </div>
+
+          <details class="advanced">
+            <summary>Negative prompt</summary>
+            <textarea id="negative-prompt" rows="3" maxlength="2000"></textarea>
+          </details>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <span class="eyebrow">02</span>
+            <h2>Generation</h2>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Quality mode</span>
+            <div class="segmented" id="mode-tabs" role="tablist" aria-label="Quality mode">
+              <button type="button" class="seg-btn active" data-mode="lcm" aria-selected="true">LCM <small>4 steps · fast</small></button>
+              <button type="button" class="seg-btn" data-mode="standard" aria-selected="false">Standard <small>50 steps · slower</small></button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Texture size <span class="value" id="size-value">512 × 512</span></span>
+            <div class="size-grid" id="size-tabs" role="tablist" aria-label="Texture size">
+              <button type="button" class="size-btn" data-size="64" role="tab" aria-selected="false" title="64 × 64 output — downscaled from 512 × 512">64<small>from 512</small></button>
+              <button type="button" class="size-btn" data-size="128" role="tab" aria-selected="false" title="128 × 128 output — downscaled from 512 × 512">128<small>from 512</small></button>
+              <button type="button" class="size-btn" data-size="256" role="tab" aria-selected="false" title="256 × 256 output — downscaled from 512 × 512">256<small>from 512</small></button>
+              <button type="button" class="size-btn active" data-size="512" role="tab" aria-selected="true" title="512 × 512 output — native StableMaterials render">512<small>native</small></button>
+              <button type="button" class="size-btn" data-size="768" role="tab" aria-selected="false" title="768 × 768 output — native render with patched attention">768<small>native</small></button>
+              <button type="button" class="size-btn" data-size="1024" role="tab" aria-selected="false" title="1024 × 1024 output — native render with patched attention">1024<small>native</small></button>
+              <button type="button" class="size-btn" data-size="1536" role="tab" aria-selected="false" title="1536 × 1536 output — upscaled from 1024 × 1024">1536<small>upscaled</small></button>
+              <button type="button" class="size-btn" data-size="2048" role="tab" aria-selected="false" title="2048 × 2048 output — upscaled from 1024 × 1024">2048<small>upscaled</small></button>
+            </div>
+            <p class="size-note" id="size-note">Native 512 × 512 render — the model's training resolution and the fastest option.</p>
+          </div>
+
+          <div class="control-grid">
+            <div class="field">
+              <label class="field-label" for="seed">Base seed</label>
+              <div class="input-with-btn">
+                <input type="number" id="seed" min="0" max="4294967295" step="1" value="0">
+                <button type="button" class="icon-btn" id="random-seed" title="Random seed" aria-label="Random seed">⚄</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="candidates">Candidates</label>
+              <select id="candidates">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="4" selected>4</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="steps">Steps</label>
+              <input type="number" id="steps" min="1" max="12" step="1" value="4">
+            </div>
+            <div class="field">
+              <label class="field-label" for="guidance">Guidance <span class="value" id="guidance-value">7.5</span></label>
+              <input type="range" id="guidance" min="1" max="20" step="0.5" value="7.5">
+            </div>
+          </div>
+
+          <button type="button" class="primary-btn" id="generate-btn">
+            <span id="generate-label">Generate material</span>
+            <span class="primary-arrow" aria-hidden="true">→</span>
+          </button>
+          <div class="inline-error" id="form-error" hidden></div>
+          <div class="output-summary" id="output-summary">512 × 512 · native · seamless by design · 5 PBR maps + AO + ORM</div>
+        </section>
+
+        <section class="panel palette-panel">
+          <div class="panel-head">
+            <span class="eyebrow">03</span>
+            <h2>Palette reduction</h2>
+          </div>
+
+          <label class="field-label" for="palette-file">Palette <span class="value" id="palette-count">optional</span></label>
+          <div class="palette-drop" id="palette-drop" tabindex="0" role="button" aria-label="Upload a palette PNG or PAL file">
+            <input type="file" id="palette-file" accept=".png,.pal,image/png" hidden>
+            <div id="palette-empty">Drop or click to add a palette PNG (<strong>1 px per color</strong>) or a <strong>.pal</strong> file</div>
+            <div id="palette-loaded" hidden>
+              <div class="palette-swatches" id="palette-swatches" aria-hidden="true"></div>
+              <div class="palette-meta">
+                <span id="palette-name"></span>
+                <button type="button" class="link-btn" id="palette-remove">Remove</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="palette-controls" id="palette-controls">
+            <div class="field">
+              <label class="field-label" for="palette-pattern">Dither pattern</label>
+              <select id="palette-pattern" disabled>
+                <option value="none">None (nearest colors)</option>
+                <option value="bayer8" selected>Bayer 8 × 8</option>
+                <option value="bayer4">Bayer 4 × 4</option>
+                <option value="dots">Halftone dots</option>
+                <option value="noise">Noise</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="palette-scale">Dither scale <span class="value" id="palette-scale-value">1 px</span></label>
+              <input type="range" id="palette-scale" min="1" max="8" step="1" value="1" disabled>
+            </div>
+            <div class="field">
+              <label class="field-label" for="palette-strength">Dither strength <span class="value" id="palette-strength-value">100%</span></label>
+              <input type="range" id="palette-strength" min="0" max="100" step="5" value="100" disabled>
+            </div>
+          </div>
+          <div class="palette-actions">
+            <button type="button" class="ghost-btn" id="palette-apply" disabled>Apply to material</button>
+            <button type="button" class="ghost-btn" id="palette-reset" disabled title="Restore the original generated Base Color">Reset</button>
+          </div>
+          <div class="palette-status" id="palette-status" aria-live="polite">Generate a material, then remap its Base Color here.</div>
+          <p class="note">Palette PNG strip (one pixel per color) or .pal (JASC-PAL, RIFF PAL, GIMP). Tweak the pattern, scale and strength for a live preview on the selected Base Color; <strong>Apply to material</strong> updates the Base Color, manifest and ZIP. Other maps are untouched.</p>
+        </section>
+
+        <section class="panel model-panel" id="model-panel">
+          <div class="model-row">
+            <span class="status-dot" id="model-dot-2"></span>
+            <div class="model-text">
+              <strong id="model-title">Checking model…</strong>
+              <span id="model-sub">StableMaterials snapshot</span>
+            </div>
+          </div>
+          <div class="model-help" id="model-help" hidden>
+            Run <code>run.cmd</code> (or <code>.\install.ps1</code>) to download the pinned snapshot.
+          </div>
+        </section>
+
+        <section class="panel history-panel">
+          <div class="panel-head compact">
+            <h2>Recent jobs</h2>
+            <button type="button" class="link-btn" id="refresh-history">Refresh</button>
+          </div>
+          <div id="history-list" class="history-list">
+            <div class="history-empty">No jobs yet.</div>
+          </div>
+        </section>
+      </aside>
+
+      <main class="main">
+        <section id="empty-state" class="empty-state">
+          <div class="hero-copy">
+            <div class="kicker">STABLEMATERIALS · 64–2048 PX · LOCAL GPU</div>
+            <h1>Seamless materials,<br>generated on your GPU.</h1>
+            <p>Turn a short description or a reference image into a complete PBR set at 64–2048 px: base color, normal, height, roughness, metallic, AO and ORM. No cloud, no telemetry, no CHORD dependency.</p>
+            <div class="hero-points">
+              <span>Tileable by design</span>
+              <span>Seam scores per map</span>
+              <span>PBR-ready exports</span>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="swatch swatch-a"></div>
+            <div class="swatch swatch-b"></div>
+            <div class="swatch swatch-c"></div>
+            <div class="hero-caption">512–1024 native → 3 × 3 tile check</div>
+          </div>
+        </section>
+
+        <section id="progress-panel" class="progress-panel" hidden>
+          <div class="spinner" id="progress-spinner" aria-hidden="true"></div>
+          <div class="progress-body">
+            <div class="progress-top">
+              <strong id="progress-phase">Preparing…</strong>
+              <span id="progress-percent">0%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+            <div class="progress-note" id="progress-note">First run loads the model into VRAM.</div>
+          </div>
+        </section>
+
+        <section id="results" hidden>
+          <div class="results-head">
+            <div class="results-title-wrap">
+              <div class="kicker" id="result-kicker">GENERATED MATERIAL</div>
+              <h1 id="result-title">Material</h1>
+              <div class="result-meta" id="result-meta"></div>
+            </div>
+            <div class="results-actions">
+              <a class="download-btn" id="download-zip" href="#">Download ZIP <span aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+
+          <div class="candidate-grid" id="candidate-grid"></div>
+
+          <section class="detail-panel" id="detail-panel">
+            <div class="viewer-column">
+              <div class="viewer-head">
+                <div>
+                  <div class="kicker">PBR PREVIEW</div>
+                  <h2>Material ball</h2>
+                </div>
+                <div class="viewer-tools">
+                  <div class="viewer-modes segmented small" id="viewer-mode-tabs">
+                    <button type="button" class="seg-btn active" data-view="sphere">Sphere</button>
+                    <button type="button" class="seg-btn" data-view="plane">Tiled plane</button>
+                  </div>
+                  <button type="button" class="ghost-btn" id="filter-toggle" aria-pressed="false"
+                    aria-label="Point (unfiltered) texture sampling"
+                    title="Toggle point sampling — nearest-neighbour, no smoothing or mipmaps. Textures look blocky when zoomed in.">Point</button>
+                </div>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="gl-canvas" aria-label="Interactive PBR material preview"></canvas>
+                <div class="canvas-fallback" id="gl-fallback" hidden>WebGL 2 is not available in this browser.</div>
+                <div class="canvas-help">Drag to orbit · scroll to zoom</div>
+              </div>
+              <div class="viewer-controls">
+                <div class="viewer-control">
+                  <div class="viewer-control-head"><span>Light</span><span id="ctl-light-val">0°</span></div>
+                  <input type="range" id="ctl-light" min="-90" max="90" step="5" value="0" aria-label="Light angle">
+                </div>
+                <div class="viewer-control">
+                  <div class="viewer-control-head"><span>Relief</span><span id="ctl-height-val">100%</span></div>
+                  <input type="range" id="ctl-height" min="0" max="200" step="10" value="100" aria-label="Height relief strength">
+                </div>
+                <div class="viewer-control">
+                  <div class="viewer-control-head"><span>Roughness</span><span id="ctl-rough-val">0.00</span></div>
+                  <input type="range" id="ctl-rough" min="-30" max="30" step="2" value="0" aria-label="Roughness offset">
+                </div>
+              </div>
+              <div class="viewer-note" id="viewer-note"></div>
+            </div>
+
+            <div class="maps-column">
+              <div class="maps-head">
+                <div>
+                  <div class="kicker">MAP INSPECTOR</div>
+                  <h2 id="selected-candidate-title">Seed 0</h2>
+                </div>
+                <button type="button" class="ghost-btn" id="tile-toggle" title="Toggle tiling preview">3 × 3</button>
+              </div>
+              <div class="map-tabs" id="map-tabs" role="tablist" aria-label="PBR maps"></div>
+              <div class="map-stage">
+                <div class="map-tile" id="map-tile" role="img" aria-label="Selected map preview"></div>
+                <div class="map-stage-label" id="map-stage-label">Base Color · 3 × 3 tiled</div>
+              </div>
+              <div class="seam-table-wrap">
+                <div class="seam-head">
+                  <span>Seam check</span>
+                  <span class="hint" title="Ratio of edge difference across the wrap seam to ordinary interior neighbor difference. Near 1.0 is good.">what is this?</span>
+                </div>
+                <table class="seam-table" id="seam-table"></table>
+              </div>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+    </div>
+
+    <section id="tool-bg" class="bg-tool" hidden role="tabpanel" aria-labelledby="tab-bg" aria-label="Background Remover">
+      <div class="workspace bg-workspace">
+        <aside class="sidebar bg-sidebar">
+          <section class="panel">
+            <div class="panel-head">
+              <span class="eyebrow">01</span>
+              <h2>Image</h2>
+            </div>
+            <div class="dropzone bg-drop" id="bg-drop" tabindex="0" role="button" aria-label="Upload an image to remove its background">
+              <input type="file" id="bg-file" accept="image/png,image/jpeg,image/webp" hidden>
+              <div id="bg-drop-empty">
+                <div class="drop-icon" aria-hidden="true">＋</div>
+                <div><strong>Drop an image</strong> or click to browse</div>
+                <div class="hint">PNG, JPG, or WebP · max 25 MB · or paste with Ctrl+V</div>
+              </div>
+              <div id="bg-drop-loaded" hidden>
+                <div class="bg-thumb-checker"><img id="bg-input-thumb" alt="Selected image preview"></div>
+                <div class="reference-meta">
+                  <span id="bg-file-name"></span>
+                  <span class="reference-actions">
+                    <button type="button" class="link-btn" id="bg-clear-file">Remove</button>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <button type="button" class="primary-btn" id="bg-remove-btn" disabled>
+              <span id="bg-remove-label">Remove background</span>
+              <span class="primary-arrow" aria-hidden="true">→</span>
+            </button>
+            <div class="inline-error" id="bg-error" hidden></div>
+            <div class="output-summary" id="bg-summary">Transparent PNG at original resolution · RMBG-2.0 · local GPU</div>
+          </section>
+
+          <section class="panel" id="bg-model-panel">
+            <div class="model-row">
+              <span class="status-dot" id="bg-model-dot-2"></span>
+              <div class="model-text">
+                <strong id="bg-model-title">Checking RMBG-2.0…</strong>
+                <span id="bg-model-sub">Background removal model</span>
+              </div>
+            </div>
+            <div class="bg-model-progress" id="bg-model-progress" hidden>
+              <div class="progress-track"><div class="progress-fill indeterminate"></div></div>
+            </div>
+            <div class="inline-error" id="bg-model-error" hidden></div>
+            <button type="button" class="ghost-btn bg-model-btn" id="bg-model-btn" hidden>Download model</button>
+            <p class="note">BRIA <strong>RMBG-2.0</strong> runs locally on your GPU. Non-commercial use only (CC BY-NC 4.0); weights are downloaded on first use, never bundled. <a href="https://huggingface.co/briaai/RMBG-2.0" target="_blank" rel="noopener">Model card</a>.</p>
+          </section>
+
+          <section class="panel" id="bg-edge-panel">
+            <div class="panel-head">
+              <span class="eyebrow">02</span>
+              <h2>Edge refinement</h2>
+            </div>
+            <div class="field">
+              <label class="field-label" for="bg-erode">Edge shift <span class="value" id="bg-erode-value">0 px</span></label>
+              <input type="range" id="bg-erode" min="-20" max="20" step="1" value="0" disabled>
+              <p class="reference-strength-note">Positive shrinks the cutout (erode), negative grows it (dilate).</p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="bg-feather">Feather <span class="value" id="bg-feather-value">0 px</span></label>
+              <input type="range" id="bg-feather" min="0" max="20" step="0.5" value="0" disabled>
+              <p class="reference-strength-note">Softens the alpha edge with a Gaussian blur.</p>
+            </div>
+            <button type="button" class="link-btn" id="bg-edges-reset" disabled>Reset edge settings</button>
+            <p class="note">Changes apply live to the alpha mask without re-running the model; downloads always use the current values.</p>
+          </section>
+
+          <section class="panel palette-panel" id="bg-palette-panel">
+            <div class="panel-head">
+              <span class="eyebrow">03</span>
+              <h2>Palette reduction</h2>
+            </div>
+
+            <label class="field-label" for="bg-palette-file">Palette <span class="value" id="bg-palette-count">optional</span></label>
+            <div class="palette-drop" id="bg-palette-drop" tabindex="0" role="button" aria-label="Upload a palette PNG or PAL file for the cutout">
+              <input type="file" id="bg-palette-file" accept=".png,.pal,image/png" hidden>
+              <div id="bg-palette-empty">Drop or click to add a palette PNG (<strong>1 px per color</strong>) or a <strong>.pal</strong> file</div>
+              <div id="bg-palette-loaded" hidden>
+                <div class="palette-swatches" id="bg-palette-swatches" aria-hidden="true"></div>
+                <div class="palette-meta">
+                  <span id="bg-palette-name"></span>
+                  <button type="button" class="link-btn" id="bg-palette-remove">Remove</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="palette-controls inactive" id="bg-palette-controls">
+              <div class="field">
+                <label class="field-label" for="bg-palette-pattern">Dither pattern</label>
+                <select id="bg-palette-pattern" disabled>
+                  <option value="none">None (nearest colors)</option>
+                  <option value="bayer8" selected>Bayer 8 × 8</option>
+                  <option value="bayer4">Bayer 4 × 4</option>
+                  <option value="dots">Halftone dots</option>
+                  <option value="noise">Noise</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="bg-palette-scale">Dither scale <span class="value" id="bg-palette-scale-value">1 px</span></label>
+                <input type="range" id="bg-palette-scale" min="1" max="8" step="1" value="1" disabled>
+              </div>
+              <div class="field">
+                <label class="field-label" for="bg-palette-strength">Dither strength <span class="value" id="bg-palette-strength-value">100%</span></label>
+                <input type="range" id="bg-palette-strength" min="0" max="100" step="5" value="100" disabled>
+              </div>
+            </div>
+            <div class="palette-actions">
+              <button type="button" class="ghost-btn" id="bg-palette-apply" disabled>Apply to cutout</button>
+              <button type="button" class="ghost-btn" id="bg-palette-reset" disabled title="Restore the original cutout colors">Reset</button>
+            </div>
+            <div class="palette-status" id="bg-palette-status" aria-live="polite">Remove a background, then remap the cutout here.</div>
+            <p class="note">Palette PNG strip (one pixel per color) or .pal (JASC-PAL, RIFF PAL, GIMP). Dithering remaps the cutout colors only; transparency and edge refinement are kept. Tweak pattern, scale and strength for a live preview, then <strong>Apply to cutout</strong> to update the PNG, thumbnail and ZIP.</p>
+          </section>
+
+          <section class="panel history-panel">
+            <div class="panel-head compact">
+              <h2>Recent removals</h2>
+              <button type="button" class="link-btn" id="bg-refresh-history">Refresh</button>
+            </div>
+            <div id="bg-history" class="history-list bg-history">
+              <div class="history-empty">No images yet.</div>
+            </div>
+          </section>
+        </aside>
+
+        <main class="main bg-main">
+          <section id="bg-empty" class="empty-state bg-empty">
+            <div class="hero-copy">
+              <div class="kicker">BRIA RMBG-2.0 · LOCAL GPU · ORIGINAL RESOLUTION</div>
+              <h1>Cut out the subject,<br>keep the pixels.</h1>
+              <p>Drop any photo and RMBG-2.0 separates the subject from the background on your GPU. Get a transparent PNG at the original resolution, plus a grayscale mask, with live edge refinement.</p>
+              <div class="hero-points">
+                <span>Runs locally</span>
+                <span>Original resolution</span>
+                <span>Live edge refinement</span>
+              </div>
+            </div>
+            <div class="hero-art bg-hero-art" aria-hidden="true">
+              <div class="bg-hero-photo"></div>
+              <div class="bg-hero-cut"></div>
+              <div class="hero-caption">subject alpha · transparent PNG</div>
+            </div>
+          </section>
+
+          <section id="bg-source" hidden>
+            <div class="results-head">
+              <div class="results-title-wrap">
+                <div class="kicker">SOURCE IMAGE</div>
+                <h1 id="bg-source-title">image.png</h1>
+                <div class="result-meta" id="bg-source-meta"></div>
+              </div>
+            </div>
+            <div class="bg-stage-card">
+              <div class="bg-frame-wrap bg-source-wrap" id="bg-source-wrap">
+                <div class="bg-frame backdrop-checker bg-source-frame">
+                  <img id="bg-source-img" alt="Source image preview">
+                </div>
+              </div>
+              <div class="bg-stage-help">Click <strong>Remove background</strong> to cut out the subject with RMBG-2.0.</div>
+            </div>
+          </section>
+
+          <section id="bg-working" class="progress-panel" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <div class="progress-body">
+              <div class="progress-top">
+                <strong id="bg-working-phase">Removing background…</strong>
+                <span id="bg-working-badge">GPU</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill indeterminate"></div></div>
+              <div class="progress-note" id="bg-working-note">RMBG-2.0 is segmenting the subject at 1024 px and upscaling the mask to the original resolution.</div>
+            </div>
+          </section>
+
+          <section id="bg-result-view" hidden>
+            <div class="results-head">
+              <div class="results-title-wrap">
+                <div class="kicker">BACKGROUND REMOVED</div>
+                <h1 id="bg-result-title">image.png</h1>
+                <div class="result-meta" id="bg-result-meta"></div>
+              </div>
+              <div class="results-actions bg-downloads">
+                <a class="download-btn" id="bg-download-cutout" href="#" download>Transparent PNG <span aria-hidden="true">↓</span></a>
+                <a class="ghost-btn bg-download-link" id="bg-download-mask" href="#" download>Mask PNG</a>
+                <a class="ghost-btn bg-download-link" id="bg-download-zip" href="#" download>ZIP</a>
+              </div>
+            </div>
+
+            <section class="bg-stage-card">
+              <div class="bg-toolbar">
+                <div class="bg-toolbar-left">
+                  <div class="segmented small" id="bg-view-tabs" role="tablist" aria-label="Preview mode">
+                    <button type="button" class="seg-btn active" data-bg-view="compare" aria-selected="true">Before / after</button>
+                    <button type="button" class="seg-btn" data-bg-view="cutout" aria-selected="false">Cutout</button>
+                    <button type="button" class="seg-btn" data-bg-view="mask" aria-selected="false">Mask</button>
+                  </div>
+                  <span class="bg-live-badge" id="bg-palette-live-badge" hidden>Live palette preview</span>
+                </div>
+                <div class="bg-backdrop-picker" id="bg-backdrop-picker" role="group" aria-label="Preview backdrop">
+                  <span class="hint">Backdrop</span>
+                  <button type="button" class="bg-backdrop-swatch checker active" data-backdrop="checker" title="Transparent checkerboard" aria-label="Checkerboard backdrop"></button>
+                  <button type="button" class="bg-backdrop-swatch white" data-backdrop="white" title="White" aria-label="White backdrop"></button>
+                  <button type="button" class="bg-backdrop-swatch black" data-backdrop="black" title="Black" aria-label="Black backdrop"></button>
+                  <label class="bg-backdrop-swatch custom" id="bg-backdrop-custom" title="Custom colour" aria-label="Custom backdrop colour">
+                    <input type="color" id="bg-backdrop-color" value="#6f7cff">
+                  </label>
+                </div>
+              </div>
+              <div class="bg-frame-wrap" id="bg-frame-wrap">
+                <div class="bg-frame backdrop-checker bg-view-compare" id="bg-frame">
+                  <img id="bg-img-original" class="bg-layer bg-layer-original" alt="Original image">
+                  <img id="bg-img-mask" class="bg-layer bg-layer-mask" alt="Grayscale alpha mask">
+                  <img id="bg-img-cutout" class="bg-layer bg-layer-cutout" alt="Background removed cutout">
+                  <div class="bg-compare-divider" id="bg-compare-divider" aria-hidden="true"><span class="bg-compare-grip">⇆</span></div>
+                  <span class="bg-compare-tag before" id="bg-compare-tag-before">Before</span>
+                  <span class="bg-compare-tag after" id="bg-compare-tag-after">After</span>
+                </div>
+              </div>
+              <div class="bg-stage-help" id="bg-stage-help">Drag across the image to compare before and after.</div>
+            </section>
+          </section>
+        </main>
+      </div>
+    </section>
+  </div>
+
+  <dialog class="crop-dialog" id="crop-dialog" aria-labelledby="crop-title">
+    <div class="crop-panel">
+      <div class="crop-head">
+        <div>
+          <div class="kicker">REFERENCE IMAGE</div>
+          <h2 id="crop-title">Transform reference</h2>
+        </div>
+        <button type="button" class="icon-btn" id="crop-close" aria-label="Cancel crop" title="Cancel">&times;</button>
+      </div>
+      <div class="crop-body">
+        <div class="crop-stage-wrap">
+          <canvas id="crop-canvas" tabindex="0" role="application"
+            aria-label="Free transform crop editor. Drag the four corners to match a surface in perspective, drag inside to move, scroll to scale, and use number keys 1 to 4 to select a corner."></canvas>
+        </div>
+        <div class="crop-side">
+          <div class="segmented small crop-mode-tabs" id="crop-mode-tabs" role="tablist" aria-label="Crop mode">
+            <button type="button" class="seg-btn active" data-crop-mode="free" role="tab" aria-selected="true">Free transform</button>
+            <button type="button" class="seg-btn" data-crop-mode="square" role="tab" aria-selected="false">Square</button>
+          </div>
+          <p class="crop-help" id="crop-help">Drag the four corners to match the surface in perspective, drag inside to move, and scroll to scale. The corrected square is previewed on the right.</p>
+
+          <div class="crop-preview-card">
+            <div class="crop-preview-head">
+              <span class="field-label">Corrected preview</span>
+              <button type="button" class="ghost-btn crop-tile-btn" id="crop-tile-toggle" aria-pressed="false"
+                title="Preview the corrected crop tiled 2 x 2">2 x 2</button>
+            </div>
+            <div class="crop-preview-stage" id="crop-preview-stage">
+              <canvas id="crop-preview-canvas" width="256" height="256" aria-label="Corrected crop preview"></canvas>
+            </div>
+            <div class="crop-output-row">
+              <span class="field-label">Output size</span>
+              <div class="segmented small crop-output-tabs" id="crop-output-tabs" role="tablist" aria-label="Output size">
+                <button type="button" class="seg-btn" data-crop-output="256" role="tab" aria-selected="false">256</button>
+                <button type="button" class="seg-btn active" data-crop-output="512" role="tab" aria-selected="true">512</button>
+                <button type="button" class="seg-btn" data-crop-output="1024" role="tab" aria-selected="false">1024</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="crop-square-size-field" hidden>
+            <label class="field-label" for="crop-size">Crop size <span class="value" id="crop-size-value">500 × 500 px</span></label>
+            <input type="range" id="crop-size" min="5" max="100" step="0.1" value="100" aria-label="Crop size">
+          </div>
+          <div class="crop-readout">
+            <span id="crop-source-info">Source —</span>
+            <strong id="crop-output-info">Square reference · 512 × 512 PNG</strong>
+          </div>
+          <div class="crop-quick" id="crop-quick-square" hidden>
+            <button type="button" class="ghost-btn" id="crop-center" title="Center the crop square">Center</button>
+            <button type="button" class="ghost-btn" id="crop-max" title="Use the largest square that fits">Max square</button>
+          </div>
+          <div class="crop-quick" id="crop-quick-free">
+            <button type="button" class="ghost-btn" id="crop-free-center" title="Center the transformed quad">Center</button>
+            <button type="button" class="ghost-btn" id="crop-free-full" title="Stretch the quad to the whole image">Full image</button>
+            <button type="button" class="ghost-btn" id="crop-free-reset" title="Reset to a centered square">Reset</button>
+          </div>
+          <p class="crop-note" id="crop-note">Arrow keys nudge the selected corner (press <code>1</code>-<code>4</code> or <code>Tab</code> to pick one); hold Shift for larger steps. <code>+</code> / <code>-</code> or the mouse wheel scales the quad. Hold <code>Alt</code> while dragging to disable snapping.</p>
+          <div class="crop-actions">
+            <button type="button" class="ghost-btn" id="crop-cancel">Cancel</button>
+            <button type="button" class="primary-btn" id="crop-apply">Use square crop <span class="primary-arrow" aria-hidden="true">→</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/static/perspective.js"></script>
+  <script src="/static/app.js"></script>
+  <script src="/static/bg.js"></script>
+</body>
+</html>

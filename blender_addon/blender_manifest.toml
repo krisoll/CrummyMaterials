@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "local_studio_blender"
+version = "0.11.0"
+name = "Local Studio"
+tagline = "Generate PBR materials and remove backgrounds locally"
+maintainer = "Local Studio"
+type = "add-on"
+blender_version_min = "5.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+copyright = ["2026 Local Studio"]
+tags = ["Material", "Texture"]
+
+[permissions]
+network = "Connect to the local Local Studio server"
