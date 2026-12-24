@@ -1362,7 +1362,7 @@ async fn bg_remove_inner(state: AppState, upload: FormUpload) -> ApiResult<Respo
     if !bg_model_present(&state.inner.paths.bg_model_dir) {
         return Err(api_error(
             StatusCode::CONFLICT,
-            "RMBG-2.0 is not downloaded yet. Download the model first.",
+            format!("{} is not downloaded yet. Download the model first.", crate::config::BG_MODEL_NAME),
         ));
     }
     let flattened = flatten_dynamic_rgb(&decoded);

@@ -2,7 +2,7 @@
 
 The Rust server owns the HTTP API, job store, palette engine, Background
 Remover store, archives and desktop shell. This process keeps the heavy model
-inference (StableMaterials via diffusers, RMBG-2.0 via transformers) in the
+inference (StableMaterials via diffusers, BiRefNet-V2 via an isolated helper) in the
 existing Python code under ``app/`` so quality and standard/LCM behavior stay
 identical. It is also the worker embedded inside the Rust executable.
 """
@@ -57,7 +57,7 @@ try:
     from PIL import Image
 
     from app.bg_removal import (
-        RMBGEngine,
+        BiRefNetEngine,
         model_present as bg_model_present,
         start_download_and_load,
     )
@@ -72,12 +72,12 @@ except Exception as exc:  # noqa: BLE001 - reported as ready=false at startup
 
 
 MODEL_DIR = Path(os.environ.get("CRUMMY_MODEL_DIR") or (_here.parent / "models" / "StableMaterials")).resolve()
-BG_MODEL_DIR = Path(os.environ.get("CRUMMY_BG_MODEL_DIR") or (_here.parent / "models" / "bg-removal" / "RMBG-2.0")).resolve()
+BG_MODEL_DIR = Path(os.environ.get("CRUMMY_BG_MODEL_DIR") or (_here.parent / "models" / "bg-removal" / "BiRefNet-V2-DIS5K")).resolve()
 DEFAULT_GUIDE_STRENGTH = 0.35
 
 gpu_lock = threading.RLock()
 engine = ModelEngine(model_dir=MODEL_DIR, gpu_lock=gpu_lock)
-bg_engine = RMBGEngine(model_dir=BG_MODEL_DIR, gpu_lock=gpu_lock)
+bg_engine = BiRefNetEngine(model_dir=BG_MODEL_DIR, gpu_lock=gpu_lock)
 
 
 def status_payload() -> dict:
@@ -135,8 +135,6 @@ def warm_up() -> None:
             repo_id=MODEL_REPO_ID,
             revision=MODEL_REVISION,
             local_dir=str(MODEL_DIR),
-            local_dir_use_symlinks=False,
-            resume_download=True,
             max_workers=4,
         )
         if not model_snapshot_ready():

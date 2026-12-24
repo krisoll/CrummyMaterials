@@ -661,13 +661,13 @@
     const tool = activeTool();
     const state = info.state || 'idle';
     const isBg = tool === 'bg';
-    const label = isBg ? 'RMBG-2.0' : 'StableMaterials';
+    const label = isBg ? 'BiRefNet-V2' : 'StableMaterials';
     dot.className = `status-dot ${state === 'ready' ? 'ok' : (state === 'loading' || state === 'downloading' || state === 'idle') ? 'warn pulse' : 'err'}`;
     const stateText = {
       ready: `${label} ready${!isBg && info.mode ? ` · ${String(info.mode).toUpperCase()}` : ''}`,
       loading: `Loading ${label}…`,
       downloading: `Downloading ${label}…`,
-      idle: isBg ? 'RMBG-2.0 idle' : 'Model idle',
+      idle: isBg ? 'BiRefNet-V2 idle' : 'Model idle',
       missing: `${label} not downloaded`,
       error: `${label} failed`,
     }[state] || `${label} ${state}`;

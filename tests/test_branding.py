@@ -19,6 +19,7 @@ def _text_files():
         "run.ps1",
         "run.cmd",
         "requirements.txt",
+        "requirements-bg-v2.txt",
     ):
         path = ROOT / name
         if path.is_file():

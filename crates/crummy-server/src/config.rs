@@ -14,16 +14,18 @@ pub const MODEL_REPO_ID: &str = "gvecchio/StableMaterials";
 pub const MODEL_REVISION: &str = "4d452731535bd5c74261d6645623a573326f6f36";
 pub const MODEL_README_URL: &str = "https://huggingface.co/gvecchio/StableMaterials";
 
-pub const RMBG_REPO_ID: &str = "briaai/RMBG-2.0";
-pub const RMBG_REVISION: &str = "6a88d6a65119856a743be87ec1e6bee6f08e1f93";
-pub const RMBG_LICENSE_NAME: &str = "BRIA RMBG-2.0 (CC BY-NC 4.0, non-commercial use)";
-pub const RMBG_LICENSE_URL: &str = "https://huggingface.co/briaai/RMBG-2.0";
-pub const RMBG_REQUIRED_FILES: [&str; 5] = [
+pub const BG_MODEL_REPO_ID: &str = "ZhengPeng7/BiRefNet-V2-DIS5K";
+pub const BG_MODEL_REVISION: &str = "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f";
+pub const BG_MODEL_NAME: &str = "BiRefNet-V2-DIS5K";
+pub const BG_LICENSE_NAME: &str = "MIT (with DINOv3-licensed backbone)";
+pub const BG_LICENSE_URL: &str = "https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K";
+pub const BG_REQUIRED_FILES: [&str; 6] = [
     "config.json",
-    "BiRefNet_config.py",
-    "birefnet.py",
-    "model.safetensors",
+    "modeling_birefnet_v2.py",
+    "blocks_birefnet_v2.py",
+    "configuration_birefnet_v2.py",
     "preprocessor_config.json",
+    "model.safetensors",
 ];
 
 pub const MAX_BG_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
@@ -64,7 +66,7 @@ pub fn addon_filename(version: &str) -> String {
 }
 
 pub fn bg_model_present(model_dir: &Path) -> bool {
-    RMBG_REQUIRED_FILES.iter().all(|rel| {
+    BG_REQUIRED_FILES.iter().all(|rel| {
         let path = model_dir.join(rel);
         path.metadata()
             .map(|m| m.is_file() && m.len() > 0)
@@ -201,7 +203,7 @@ impl Paths {
         let model_dir = env_path("CRUMMY_MODEL_DIR")
             .unwrap_or_else(|| data_base.join("models").join("StableMaterials"));
         let bg_model_dir = env_path("CRUMMY_BG_MODEL_DIR")
-            .unwrap_or_else(|| data_base.join("models").join("bg-removal").join("RMBG-2.0"));
+            .unwrap_or_else(|| data_base.join("models").join("bg-removal").join("BiRefNet-V2-DIS5K"));
         // Session outputs are ephemeral cache by default. The legacy env vars
         // remain explicit persistent overrides for tests/reference setups.
         let (output_dir, output_is_cache) = match env_path("CRUMMY_OUTPUT_DIR") {

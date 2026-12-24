@@ -5,15 +5,15 @@ local server and GPU, plus a Blender 5.2 add-on that talks to them:
 
 1. **Texture Generator** — a small-texture PBR material generator built on
    [StableMaterials](https://huggingface.co/gvecchio/StableMaterials).
-2. **Background Remover** — local image cutouts with
-   [BRIA RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0).
+2. **Background Remover** — local image cutouts with the full
+   [BiRefNet-V2-DIS5K](https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K).
 3. **CrummyMaterials for Blender 5.2** — a lightweight loader extension that
    imports recent Texture Generator materials and Background Remover cutouts
    (with palette edits already applied) into Blender.
 
 Switch tools with the tabs in the top-left of the header.
 
-## Rust + Tauri app (0.19.0)
+## Rust + Tauri app (0.20.0)
 
 The primary desktop/headless runtime is now **Rust**, with a native **Tauri 2**
 window. The original Python FastAPI app remains in `app/` as the reference
@@ -25,7 +25,7 @@ implementation and supplies the GPU worker modules. Git repository:
 | HTTP server | `crates/crummy-server/` | Axum API compatible with the Python server: jobs, manifests, ZIPs, palette parsing/reduction/dithering, Background Remover storage/edge refinement, Blender add-on packaging, static UI, worker bridge |
 | Desktop shell | `src-tauri/` | Starts the Rust server in-process and opens `http://127.0.0.1:<port>/` in a Tauri WebView2 window (first free port from 8765) |
 | Frontend | `app/static/` | The same plain HTML/CSS/JS UI, embedded in the Rust executable — no Node, no frontend build step |
-| GPU worker | `worker/crummy_worker.py` | Local Python sidecar for StableMaterials and RMBG-2.0 inference (StableMaterials has no Rust/ONNX export, so quality and Standard/LCM behavior stay identical). Also embedded in the Rust executable. |
+| GPU worker | `worker/crummy_worker.py` | Local Python sidecar for StableMaterials and BiRefNet-V2 inference (StableMaterials has no Rust/ONNX export, so quality and Standard/LCM behavior stay identical; BiRefNet-V2 runs in an isolated helper subprocess). Also embedded in the Rust executable. |
 | Reference app | `app/` + `run.ps1` / `install.ps1` | Original FastAPI server, still runnable and used by the Python tests |
 
 The Rust palette engine is verified pixel-for-pixel against the Python
@@ -51,7 +51,7 @@ CrummyMaterials orange/teal/blue identity and no frontend build step:
   in the center, and a right dock with the **Map Inspector** (map tabs, map
   preview, seam check), recent jobs and model status for Texture Generator;
   the Background Remover uses the same frame with cutout details, recent
-  removals and RMBG model status on the right. Drag the thin dividers to
+  removals and BiRefNet-V2 model status on the right. Drag the thin dividers to
   resize, double-click a divider to reset it, click a panel header to collapse
   it. Dock widths, dock visibility and filmstrip state persist in
   `localStorage`; **View > Reset layout** restores the defaults.
@@ -136,6 +136,12 @@ The PBR preview now offers two extra test shapes alongside **Sphere** and **Tile
 
 Both shapes are rendered by the existing WebGL 2 PBR viewer, respond to the Light, Relief and Roughness controls, drag-to-orbit and scroll-to-zoom, and keep the existing Point sampling toggle.
 
+### BiRefNet-V2 background remover and download fix (0.20.0)
+
+Background Remover now runs the full **BiRefNet-V2-DIS5K** model instead of BRIA RMBG-2.0 (RMBG-2.0 support and its gated-repo/mirror download path have been removed). BiRefNet-V2 is the successor to BiRefNet from the same author, with MIT-licensed code and weights and a DINOv3 backbone under the DINOv3 License, so no `HF_TOKEN` or mirror is required. On the tested RTX 3080 Ti the full model loads in roughly 8–10 s from a local disk and uses about 1.8 GB of VRAM at 1024 x 1024.
+
+BiRefNet-V2 needs newer `transformers`/`timm`/`huggingface_hub`/`einops` versions than StableMaterials's pinned stack. To keep StableMaterials reproducible, those packages are installed into `<venv>\bg-v2-deps` from `requirements-bg-v2.txt` and loaded only by an isolated helper process (`app/bg_v2_runner.py`) that reuses the worker venv's PyTorch. The first-run/update `huggingface_hub` pin in `requirements.txt` is now `0.25.2`, fixing `SafeTensorsInfo.__init__() got an unexpected keyword argument 'totalFileSize'` during StableMaterials downloads. Existing worker environments are synchronized automatically on startup: new requirements are installed and `bg-v2-deps` is populated once. Old `models\bg-removal\RMBG-2.0` folders are ignored by the app and can be deleted manually.
+
 ### Auto-update (0.15.0)
 
 The installed desktop app checks GitHub Releases automatically after startup
@@ -201,7 +207,7 @@ cargo tauri build
   (CUDA 12.4 wheels) and `requirements.txt` under
   `~/.local/share/CrummyMaterialsData/worker-venv`; `curl` or `wget`, `tar` and
   a desktop portal (for native save/open dialogs, e.g. `xdg-desktop-portal`)
-  should be available. The generation model and RMBG-2.0 weights are downloaded
+  should be available. The generation model and BiRefNet-V2 weights are downloaded
   from Hugging Face on first use, exactly as on Windows.
 - Linux GPU inference requires an NVIDIA GPU with a working CUDA 12.4 driver;
   the CPU fallback is selected automatically when CUDA is unavailable.
@@ -253,7 +259,9 @@ the Rust server provisions everything locally under
 3. the GPU worker downloads the pinned StableMaterials snapshot (~8.3 GB,
    resumable) into `models\StableMaterials` and loads it;
 4. use **Download model** in the Background Remover tab for the pinned
-   RMBG-2.0 weights (~0.85 GB, non-commercial license).
+   BiRefNet-V2-DIS5K weights (~596 MB, MIT + DINOv3 License). The helper
+   dependencies from `requirements-bg-v2.txt` are installed into
+   `worker-venv\bg-v2-deps` automatically.
 
 Setup progress is written to
 `%LOCALAPPDATA%\CrummyMaterialsData\logs\worker-setup.log`; the UI polls
@@ -263,12 +271,12 @@ model is ready. Environment overrides (`CRUMMY_PYTHON`, `CRUMMY_MODEL_DIR`,
 `CRUMMY_DATA_DIR`, `CRUMMY_APP_DATA`, `CRUMMY_PORT`) work the same as before.
 Set `CRUMMY_NO_AUTO_PROVISION=1` to disable automatic environment setup.
 
-### Known gaps in the 0.19.0 Rust app
+### Known gaps in the 0.20.0 Rust app
 
-- The Background Remover's initial `remove_background_components` inference
-  and model download still run in the Python worker. Moving RMBG-2.0 itself to
-  Rust ONNX is the next planned step; the Rust store, edge refinement, palette
-  engine, thumbnails and archives are already native.
+- Background Remover model download and BiRefNet-V2 inference still run through
+  Python (inference uses an isolated helper subprocess reusing the worker venv's
+  PyTorch and newer `bg-v2-deps` packages). The Rust store, edge refinement,
+  palette engine, thumbnails and archives are already native.
 - Gaussian feathering in Rust uses a clamped separable kernel; mask erosion,
   cutout composition and palette reduction match the Python reference exactly.
 - The first-run StableMaterials auto-download has no progress bar; the UI shows
@@ -301,15 +309,14 @@ Everything runs locally. No cloud API, no telemetry, no CHORD dependency.
 - NVIDIA GPU with at least 8 GB VRAM recommended (tested on an RTX 3080 Ti,
   12 GB)
 - ~21 GB free disk space (~4.5 GB virtual environment + ~8.3 GB StableMaterials
-  snapshot + ~0.85 GB RMBG-2.0 weights, plus temporary download space)
+  snapshot + ~0.6 GB BiRefNet-V2-DIS5K weights, plus temporary download space)
 - Python 3.10 and [uv](https://docs.astral.sh/uv/) (recommended; if uv is not
   installed, Python 3.10 with pip is used as a fallback)
 - Internet access on first run (dependencies and model weights are downloaded)
-- For the Background Remover tab: BRIA RMBG-2.0 is licensed for
-  **non-commercial use only** (CC BY-NC 4.0). The official Hugging Face repo is
-  gated; set `HF_TOKEN` after accepting its license to download from the
-  official repo, otherwise a pinned mirror of the same weights is used. See
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- For the Background Remover tab: BiRefNet-V2-DIS5K code and weights are MIT
+  licensed; its DINOv3 backbone is covered by the DINOv3 License (commercial use
+  is permitted subject to its terms). The model repo is public; no `HF_TOKEN` or
+  mirror is needed. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Quick start
 
@@ -317,14 +324,15 @@ Extract the ZIP, then **double-click `run.cmd`** (or run `.\run.ps1` from a
 PowerShell window in this folder). On first run it automatically:
 
 1. creates `.venv` with Python 3.10,
-2. installs the pinned PyTorch CUDA wheel and the packages in
-   `requirements.txt`,
+2. installs the pinned PyTorch CUDA wheel, the packages in
+   `requirements.txt`, and the isolated BiRefNet-V2 helper packages from
+   `requirements-bg-v2.txt` into `.venv\bg-v2-deps`,
 3. downloads the pinned StableMaterials snapshot (about 8.3 GB) into
    `models\StableMaterials`,
-4. downloads the pinned RMBG-2.0 background-removal weights (about 844 MB)
-   into `models\bg-removal\RMBG-2.0` (if this optional download fails, CrummyMaterials
-   still installs; use **Download model** in the Background Remover tab
-   later),
+4. downloads the pinned BiRefNet-V2-DIS5K background-removal weights (about
+   596 MB) into `models\bg-removal\BiRefNet-V2-DIS5K` (if this optional download
+   fails, CrummyMaterials still installs; use **Download model** in the
+   Background Remover tab later),
 5. starts the local server and prints `http://127.0.0.1:8765`.
 
 Open http://127.0.0.1:8765. First-run setup needs internet access and takes
@@ -336,7 +344,7 @@ run `.\install.ps1`):
 ```powershell
 .\install.ps1              # environment, dependencies and both models
 .\install.ps1 -SkipModel   # environment and dependencies only
-.\install.ps1 -ForceDeps   # reinstall PyTorch and requirements
+.\install.ps1 -ForceDeps   # reinstall PyTorch, requirements and helper deps
 ```
 
 If setup was interrupted (for example, a dropped connection while downloading
@@ -355,15 +363,16 @@ If you prefer to run each step yourself:
 uv venv --python 3.10 .venv
 uv pip install --python .venv\Scripts\python.exe torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cu124
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+uv pip install --python .venv\Scripts\python.exe --target .venv\bg-v2-deps --no-deps -r requirements-bg-v2.txt
 .venv\Scripts\python.exe scripts\download_model.py
 .venv\Scripts\python.exe scripts\download_bg_model.py
 ```
 
 `download_model.py` fetches a pinned revision of StableMaterials into
 `models\StableMaterials` (about 8.3 GB). `download_bg_model.py` fetches the
-pinned RMBG-2.0 files into `models\bg-removal\RMBG-2.0` (about 844 MB; uses
-`HF_TOKEN` for the gated official repo if set, otherwise a pinned mirror).
-Both only need to run once.
+pinned BiRefNet-V2-DIS5K files into `models\bg-removal\BiRefNet-V2-DIS5K`
+(about 596 MB; public repo, no token or mirror needed). Both only need to run
+once.
 
 ## Run
 
@@ -413,10 +422,11 @@ reloaded without losing a running job. Completed jobs are reloaded from
 `outputs\` on restart.
 
 `CRUMMY_MODEL_DIR`, `CRUMMY_OUTPUT_DIR`, `CRUMMY_BG_MODEL_DIR` and `CRUMMY_BG_OUTPUT_DIR`
-can override the StableMaterials / RMBG-2.0 model folders and the PBR /
-Background Remover output folders. `HF_TOKEN` is used for gated model
-downloads; `CRUMMY_RMBG_SOURCE` (`auto`, `official`, or `mirror`) selects the
-RMBG-2.0 download source.
+can override the StableMaterials / BiRefNet-V2 model folders and the PBR /
+Background Remover output folders. `CRUMMY_BG_V2_DEPS` can override the
+isolated helper dependency directory (default: `<venv>\bg-v2-deps`). The
+Background Remover no longer uses `HF_TOKEN`, `CRUMMY_RMBG_SOURCE` or any
+RMBG-2.0 mirror.
 
 ## Using the workbench
 
@@ -478,11 +488,11 @@ RMBG-2.0 download source.
 ## Background Remover tab
 
 The **Background Remover** tab is a separate tool with its own upload,
-settings, history (`bg_outputs\`), model weights (`models\bg-removal\RMBG-2.0`)
+settings, history (`bg_outputs\`), model weights (`models\bg-removal\BiRefNet-V2-DIS5K`)
 and endpoints. It does not read or modify Texture Generator jobs.
 
-1. Open the **Background Remover** tab. If the RMBG-2.0 weights are not
-   downloaded yet, click **Download model (844 MB)** in the model panel. The
+1. Open the **Background Remover** tab. If the BiRefNet-V2-DIS5K weights are
+   not downloaded yet, click **Download model (596 MB)** in the model panel. The
    status pill and progress bar track the one-time download and the first load
    into VRAM. The model is loaded lazily on this tab; the Texture Generator
    model is not affected.
@@ -490,7 +500,7 @@ and endpoints. It does not read or modify Texture Generator jobs.
    pasting with `Ctrl+V` (PNG, JPG, or WebP, up to 25 MB, max 8192 px per
    side). Images with existing transparency are flattened onto white before
    inference.
-3. Click **Remove background**. RMBG-2.0 segments the subject at 1024 × 1024
+3. Click **Remove background**. BiRefNet-V2 segments the subject at 1024 × 1024
    and the resulting mask is upscaled (Lanczos) to the original resolution.
    The opaque RGB pixels are kept, so the output is a transparent RGBA PNG at
    the **original resolution**.
@@ -538,22 +548,25 @@ and endpoints. It does not read or modify Texture Generator jobs.
    applied palette if it had one.
 
 The model is downloaded on first use from a pinned revision of
-`briaai/RMBG-2.0` (the official repo is gated; set `HF_TOKEN` after accepting
-its license) or, if no token is available, from a pinned mirror of the same
-files (`camenduru/RMBG-2.0`). Override the source order with
-`CRUMMY_RMBG_SOURCE=official` or `CRUMMY_RMBG_SOURCE=mirror`.
+`ZhengPeng7/BiRefNet-V2-DIS5K` (public repo; no token or mirror needed). The
+weights are about 596 MB and live in `models\bg-removal\BiRefNet-V2-DIS5K`.
+BiRefNet-V2 inference also needs newer `transformers`/`timm`/`huggingface_hub`/
+`einops` packages than StableMaterials uses; they live in `<venv>\bg-v2-deps`
+(installed from `requirements-bg-v2.txt`) and are loaded only by the isolated
+BiRefNet-V2 helper, so StableMaterials keeps its pinned diffusers stack.
 
-On the tested RTX 3080 Ti the model loads in roughly 30 s from the NAS share
-and removes a background in about 0.2 s for a 532 × 432 image and about 2.3 s
-for a 1600 × 1598 image (including PNG export in the request). PBR generation
-and background removal share a GPU lock, so a PBR job and a removal never run
-simultaneously on the GPU; one waits for the other.
+On the tested RTX 3080 Ti the helper and full model load in roughly 8–10 s
+from a local disk; a 768 × 768 cutout takes about 0.2–0.6 s warm (plus mask
+and PNG export in the request). PBR generation and background removal share a
+GPU lock, so a PBR job and a removal never run simultaneously on the GPU; one
+waits for the other.
 
-**License:** BRIA RMBG-2.0 is released for non-commercial use under CC BY-NC
-4.0; commercial use requires a license from BRIA AI. The weights are not
-bundled in the repository or distributable ZIP.
+**License:** BiRefNet-V2 architecture and weights are MIT licensed; the DINOv3
+backbone is covered by the DINOv3 License (commercial use is permitted subject
+to its terms). See `THIRD_PARTY_NOTICES.md`. The weights are not bundled in the
+repository or distributable ZIP.
 
-**Limitations:** like any automatic segmentation model, RMBG-2.0 can miss
+**Limitations:** like any automatic segmentation model, BiRefNet-V2 can miss
 glass or genuinely transparent objects, low-contrast subject/background
 pairs, and very fine motion-blurred hair. Edge refinement helps clean halos;
 there is no manual brush or click-to-select refinement in this version.
@@ -774,7 +787,7 @@ Background Remover results are stored separately under `bg_outputs\<result-id>\`
 
 ```
 original.png               opaque RGB input at the original resolution
-mask.png                   raw RMBG-2.0 alpha mask (grayscale, original resolution)
+mask.png                   raw BiRefNet-V2 alpha mask (grayscale, original resolution)
 thumb.png                  small cutout thumbnail for the history list
 palette.png                normalized N × 1 palette strip (only when a palette is applied)
 meta.json                  filename, dimensions, inference seconds, model, timestamp,
@@ -886,11 +899,11 @@ model's `tileable=True` output scored ~0.7–1.25 across maps.
 
 Background Remover:
 
-- `GET /api/bg/status` — RMBG-2.0 download/load/inference status, device info,
+- `GET /api/bg/status` — BiRefNet-V2 download/load/inference status, device info,
   license metadata
-- `POST /api/bg/model/download` — starts downloading RMBG-2.0 if missing (or
-  loading it if already present) in a background thread; returns the status.
-  Try the official gated repo first (with `HF_TOKEN`), then the pinned mirror.
+- `POST /api/bg/model/download` — starts downloading BiRefNet-V2-DIS5K if
+  missing (or loading it if already present) in a background thread; returns
+  the status.
 - `POST /api/bg/remove` — multipart `file` (PNG/JPG/WebP, max 256 MB); returns
   `201` with result metadata (`id`, `filename`, `width`, `height`, `seconds`,
   `created_at`, `urls`). Returns `409` if the model is not downloaded yet.
@@ -942,7 +955,7 @@ target is Blender 5.2 (manifest `blender_version_min = "5.2.0"`); packaging can
 be validated with Blender itself:
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.19.0.zip
+& "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --command extension validate --valid-tags="" dist\crummy_materials_blender-0.20.0.zip
 ```
 
 ## Notes and limitations
@@ -975,8 +988,8 @@ be validated with Blender itself:
   at 512 px, roughly half a second at 2048 px) and do not touch files until
   Apply. Original Base Color backups live in each candidate's hidden `.source`
   folder and are excluded from the ZIP.
-- **Background Remover** uses BRIA RMBG-2.0, which is non-commercial (CC BY-NC
-  4.0); see `THIRD_PARTY_NOTICES.md`. It is automatic segmentation with no
+- **Background Remover** uses BiRefNet-V2-DIS5K (MIT, with the DINOv3 backbone
+  under the DINOv3 License; see `THIRD_PARTY_NOTICES.md`). It is automatic segmentation with no
   manual mask painting, and it flattens any input transparency onto white
   before inference. The output keeps the original RGB pixels under the mask
   without colour decontamination; erode/feather clean halos but do not

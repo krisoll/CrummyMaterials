@@ -477,7 +477,7 @@
       ui['bg-inspector-file'].textContent = '\u2014';
       ui['bg-inspector-size'].textContent = '\u2014';
       if (ui['bg-output-size']) ui['bg-output-size'].value = '0';
-      ui['bg-inspector-model'].textContent = 'RMBG-2.0 \u00b7 local GPU';
+      ui['bg-inspector-model'].textContent = 'BiRefNet-V2 \u00b7 local GPU';
       ui['bg-inspector-erode'].textContent = '0 px';
       ui['bg-inspector-feather'].textContent = '0 px';
       ui['bg-inspector-palette'].textContent = 'None';
@@ -490,8 +490,8 @@
       ? `${ow} \u00d7 ${oh} px (from ${r.width} \u00d7 ${r.height})`
       : `${r.width} \u00d7 ${r.height} px`;
     if (ui['bg-output-size']) ui['bg-output-size'].value = String(Number(r.output_size) || 0);
-    const device = state.status && state.status.device === 'cuda' ? 'CUDA fp16' : 'CPU';
-    ui['bg-inspector-model'].textContent = `RMBG-2.0 \u00b7 ${device} \u00b7 ${formatSeconds(r.seconds)}`;
+    const device = state.status && state.status.device === 'cuda' ? 'CUDA bf16' : 'CPU fp32';
+    ui['bg-inspector-model'].textContent = `BiRefNet-V2 \u00b7 ${device} \u00b7 ${formatSeconds(r.seconds)}`;
     const erode = state.erode > 0 ? `+${state.erode} px` : (state.erode < 0 ? `${state.erode} px` : '0 px');
     ui['bg-inspector-erode'].textContent = erode;
     ui['bg-inspector-feather'].textContent = `${fmtPx(state.feather)} px`;
@@ -509,11 +509,11 @@
     const meta = ui['bg-result-meta'];
     meta.textContent = '';
     if (!r) { renderInspector(); return; }
-    const dtype = state.status ? (state.status.device === 'cuda' ? ' · fp16' : ' · fp32') : '';
+    const dtype = state.status ? (state.status.device === 'cuda' ? ' · bf16' : ' · fp32') : '';
     const parts = [
       `${r.width} × ${r.height} px`,
       formatSeconds(r.seconds),
-      `RMBG-2.0${dtype}`,
+      `BiRefNet-V2${dtype}`,
       edgeSummary(),
     ];
     const pal = r.palette;
@@ -543,13 +543,13 @@
     const s = state.status;
     let dot = 'idle';
     let pill = 'Checking model…';
-    let title = 'Checking RMBG-2.0…';
+    let title = 'Checking BiRefNet-V2…';
     let sub = 'Background removal model';
     let showProgress = false;
     let showBtn = false;
     let btnLabel = '';
     let modelError = '';
-    let pillTitle = 'BRIA RMBG-2.0 background removal model.';
+    let pillTitle = 'BiRefNet-V2-DIS5K background removal model.';
 
     if (state.statusError && !s) {
       dot = 'err';
@@ -566,41 +566,41 @@
       const st = s.state || 'idle';
       if (st === 'ready') {
         dot = 'ok';
-        pill = 'RMBG ready';
-        title = 'RMBG-2.0 ready';
-        sub = `${gpuLabel(s)} · local inference · non-commercial license`;
-        pillTitle = `RMBG-2.0 is loaded and ready on ${gpuLabel(s)}.`;
+        pill = 'BiRefNet-V2 ready';
+        title = 'BiRefNet-V2 ready';
+        sub = `${gpuLabel(s)} · local inference · MIT + DINOv3 License`;
+        pillTitle = `BiRefNet-V2 is loaded and ready on ${gpuLabel(s)}.`;
       } else if (st === 'downloading') {
         dot = 'warn pulse';
-        pill = 'Downloading RMBG-2.0';
-        title = 'Downloading RMBG-2.0…';
-        sub = 'One-time ~844 MB download from Hugging Face. Keep the app open.';
+        pill = 'Downloading BiRefNet-V2';
+        title = 'Downloading BiRefNet-V2…';
+        sub = 'One-time ~596 MB download from Hugging Face. Keep the app open.';
         showProgress = true;
-        pillTitle = 'RMBG-2.0 weights are downloading locally.';
+        pillTitle = 'BiRefNet-V2 weights are downloading locally.';
       } else if (st === 'loading') {
         dot = 'warn pulse';
-        pill = 'Loading RMBG-2.0';
-        title = 'Loading RMBG-2.0…';
-        sub = 'Moving weights into VRAM — the first load takes about 30 s.';
+        pill = 'Loading BiRefNet-V2';
+        title = 'Loading BiRefNet-V2…';
+        sub = 'Starting the helper and moving weights into VRAM — about 10 s.';
         showProgress = true;
-        pillTitle = 'RMBG-2.0 is loading into VRAM.';
+        pillTitle = 'BiRefNet-V2 is loading into VRAM.';
       } else if (st === 'idle') {
         dot = 'warn pulse';
-        pill = 'RMBG-2.0 idle';
-        title = 'RMBG-2.0 ready to load';
+        pill = 'BiRefNet-V2 idle';
+        title = 'BiRefNet-V2 ready to load';
         sub = 'Loads automatically when you open this tab.';
       } else if (st === 'missing') {
         dot = 'err';
-        pill = 'RMBG-2.0 not downloaded';
-        title = 'RMBG-2.0 not downloaded';
-        sub = 'One-time ~844 MB download into models\\bg-removal\\RMBG-2.0.';
+        pill = 'BiRefNet-V2 not downloaded';
+        title = 'BiRefNet-V2 not downloaded';
+        sub = 'One-time ~596 MB download into models\\bg-removal\\BiRefNet-V2-DIS5K.';
         showBtn = true;
-        btnLabel = 'Download model (844 MB)';
-        pillTitle = 'RMBG-2.0 weights are not downloaded yet.';
+        btnLabel = 'Download model (596 MB)';
+        pillTitle = 'BiRefNet-V2 weights are not downloaded yet.';
       } else if (st === 'error') {
         dot = 'err';
-        pill = 'RMBG failed';
-        title = 'RMBG-2.0 unavailable';
+        pill = 'BiRefNet-V2 failed';
+        title = 'BiRefNet-V2 unavailable';
         sub = 'The model could not be downloaded or loaded.';
         modelError = s.error || 'Unknown error';
         showBtn = true;
@@ -643,13 +643,13 @@
     ui['bg-clear-file'].disabled = state.busy;
     ui['bg-file'].disabled = state.busy;
 
-    let summary = 'Transparent PNG at original resolution · RMBG-2.0 · local GPU';
+    let summary = 'Transparent PNG at original resolution · BiRefNet-V2 · local GPU';
     if (state.busy) summary = 'Removing background on the GPU…';
     else if (state.statusError && !s) summary = 'Could not reach the local server.';
-    else if (st === 'missing') summary = 'Download RMBG-2.0 to enable background removal.';
-    else if (st === 'downloading') summary = 'Downloading RMBG-2.0 (one time)…';
-    else if (st === 'loading' || st === 'idle') summary = 'Preparing RMBG-2.0 in VRAM…';
-    else if (st === 'error') summary = 'RMBG-2.0 could not be prepared — see the model panel.';
+    else if (st === 'missing') summary = 'Download BiRefNet-V2 to enable background removal.';
+    else if (st === 'downloading') summary = 'Downloading BiRefNet-V2 (one time)…';
+    else if (st === 'loading' || st === 'idle') summary = 'Preparing BiRefNet-V2 in VRAM…';
+    else if (st === 'error') summary = 'BiRefNet-V2 could not be prepared — see the model panel.';
     else if (!hasImage) summary = 'Upload an image to remove its background.';
     ui['bg-summary'].textContent = summary;
   }
@@ -1200,7 +1200,7 @@
     if (state.busy) return;
     const s = state.status;
     if (!s || s.state !== 'ready') {
-      showError('RMBG-2.0 is still preparing. Wait for the model status to say ready.');
+      showError('BiRefNet-V2 is still preparing. Wait for the model status to say ready.');
       maybePrepareModel();
       return;
     }

@@ -48,7 +48,7 @@ jobs:
           releaseBody: |
             CrummyMaterials ${{ github.ref_name }} - Windows installers and Linux .deb package.
 
-            The app contains the native Tauri window and the Rust server (API, jobs, palette reduction, Background Remover store, project/export handling, Blender add-on packaging). Model weights are not bundled: the Python GPU worker environment and pinned StableMaterials / RMBG-2.0 snapshots are provisioned locally on first use, matching the licenses of the upstream models.
+            The app contains the native Tauri window and the Rust server (API, jobs, palette reduction, Background Remover store, project/export handling, Blender add-on packaging). Model weights are not bundled: the Python GPU worker environment and pinned StableMaterials / BiRefNet-V2 snapshots are provisioned locally on first use, matching the licenses of the upstream models.
 
             See the README for setup and the portable `crummy-server` command.
           releaseDraft: false

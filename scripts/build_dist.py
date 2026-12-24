@@ -31,6 +31,7 @@ INCLUDE = (
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "requirements.txt",
+    "requirements-bg-v2.txt",
     ".gitignore",
     "run.ps1",
     "run.cmd",

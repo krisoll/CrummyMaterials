@@ -156,6 +156,10 @@ def test_studio_layout_script_and_styles():
 
     bg = (STATIC / "bg.js").read_text(encoding="utf-8")
     assert "bg-inspector-file" in bg and "function renderInspector" in bg
+    assert "BiRefNet-V2" in bg and "RMBG" not in bg
+    index = (STATIC / "index.html").read_text(encoding="utf-8")
+    background_html = index[index.index('id="tool-bg"') : index.index('id="bg-right-dock"')]
+    assert "BiRefNet-V2" in background_html and "RMBG" not in background_html
 
 
 def test_rust_server_embeds_studio_assets_and_paths():
@@ -181,7 +185,7 @@ def test_rust_server_embeds_studio_assets_and_paths():
     for token in ("cleanup_cache", ".crummy", "save_project_archive", "read_project_archive", "rfd::FileDialog"):
         assert token in projects_rs, token
     worker_rs = (ROOT / "crates" / "crummy-server" / "src" / "worker.rs").read_text(encoding="utf-8")
-    for token in ("uv-x86_64-unknown-linux-gnu.tar.gz", "xdg", "wget"):
+    for token in ("uv-x86_64-unknown-linux-gnu.tar.gz", "xdg", "wget", "requirements-bg-v2.txt", "bg-v2-deps", "BG_MODEL_NAME"):
         if token == "xdg":
             continue
         assert token in worker_rs, token

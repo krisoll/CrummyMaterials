@@ -442,7 +442,7 @@ impl BGStore {
             height: rgb_img.height(),
             output_size: None,
             seconds: (seconds * 1000.0).round() / 1000.0,
-            model: "RMBG-2.0".to_string(),
+            model: "BiRefNet-V2-DIS5K".to_string(),
             created_at: crate::config::utc_now(),
             palette: None,
             thumb_version: version(),

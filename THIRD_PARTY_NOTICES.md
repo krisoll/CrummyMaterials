@@ -21,26 +21,17 @@ work. The project does not include or depend on Ubisoft CHORD.
 The custom pipeline code is loaded from the pinned StableMaterials snapshot
 (`pipeline.py`) when the model is loaded. It is not copied into this repository.
 
-## BRIA RMBG-2.0 (Background Remover tab)
+## BiRefNet-V2-DIS5K (Background Remover tab)
 
-The Background Remover tab uses **BRIA RMBG-2.0** for local background removal.
+The Background Remover tab uses the full **BiRefNet-V2-DIS5K** model for local background removal.
 
-- Model: https://huggingface.co/briaai/RMBG-2.0
-- Author: BRIA AI
-- Paper: *BiRefNet: Bilateral Reference for High-Resolution Dichotomous Image
-  Segmentation* (RMBG-2.0 is a BiRefNet-based model)
-- License: **CC BY-NC 4.0** (non-commercial use). The official model card states
-  that commercial use requires a separate license from BRIA AI.
-- Model card: https://huggingface.co/briaai/RMBG-2.0
+- Model: https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K
+- Author: Peng Zheng
+- Paper: *BiRefNet-V2: Rethinking Bilateral Reference for High-Resolution Dichotomous Image Segmentation* (arXiv:2611.11272, 2026)
+- Model card: https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K
+- License: code and released weights are **MIT** licensed. The DINOv3 backbone embedded in the checkpoint is covered by the **DINOv3 License** (Meta). The DINOv3 License permits commercial use subject to its terms, including trade-control and acceptable-use restrictions; read both licenses before commercial use.
 
-The official Hugging Face repository is gated. The model weights (~844 MB) are
-**not redistributed with this repository** and are not bundled in the
-distributable ZIP. On first use the app downloads a pinned revision from the
-official repo when `HF_TOKEN` is available (after accepting the license), and
-otherwise from a pinned mirror of the same files
-(`camenduru/RMBG-2.0`). Review the BRIA RMBG-2.0 license before using the model
-or its outputs; do not use the Background Remover tab for commercial work
-without an appropriate license.
+The model repository is public and ungated. The weights (~596 MB) are **not redistributed with this repository** and are not bundled in the distributable ZIP. On first use the app downloads the pinned revision `aac41a2f9b42a1a43b6b386f938c8dfbad41e91f` from Hugging Face. No `HF_TOKEN` or mirror is required. The model runs in an isolated helper process with `transformers 4.49.0`, `timm 1.0.30`, `huggingface_hub 0.36.0`, `tokenizers 0.21.4` and `einops 0.8.2` installed into `<venv>/bg-v2-deps`; PyTorch comes from the worker venv.
 
 ## Blender add-on
 
@@ -54,12 +45,14 @@ README section "CrummyMaterials for Blender 5.2" for details.
 ## Python packages
 
 The app installs pinned versions from `requirements.txt` (and PyTorch CUDA
-wheels separately). Notable packages used by the Background Remover tab:
+wheels separately). BiRefNet-V2's isolated helper dependencies are pinned in
+`requirements-bg-v2.txt`. Notable packages:
 
-- **transformers** / **huggingface_hub** / **safetensors** / **accelerate**
-  (Apache-2.0) — loading the BiRefNet/RMBG-2.0 model files.
-- **timm** (Apache-2.0) and **kornia** (Apache-2.0) — required by the RMBG-2.0
-  modeling code.
+- **transformers** (Apache-2.0), **huggingface_hub** (Apache-2.0),
+  **tokenizers** (Apache-2.0), **safetensors** (Apache-2.0), **accelerate**
+  (Apache-2.0) ? model loading and StableMaterials/BiRefNet-V2 support.
+- **timm** (Apache-2.0), **einops** (MIT), **kornia** (Apache-2.0) ? required
+  by the BiRefNet-V2 and StableMaterials model code.
 - **Pillow** (HPND), **numpy** (BSD-3-Clause), **FastAPI** (MIT),
   **uvicorn** (BSD-3-Clause).
 
@@ -81,5 +74,5 @@ The Rust executable embeds the same frontend HTML/CSS/JS from `app/static/`,
 the Blender add-on sources from `blender_addon/`, and the Python GPU worker
 bootstrapper (which reuses the Python modules in `app/`). No model weights are
 embedded. On first run, the worker downloads the same pinned StableMaterials
-and RMBG-2.0 snapshots described above from Hugging Face; their licenses and
+and BiRefNet-V2-DIS5K snapshots described above from Hugging Face; their licenses and
 non-redistribution terms are unchanged.

@@ -9,9 +9,13 @@ import pytest
 from PIL import Image
 
 from app.bg_removal import (
+    MODEL_REQUIRED_FILES,
+    BiRefNetEngine,
+    BgModelMissingError,
     apply_mask_alpha,
     decode_image_bytes,
     flatten_rgb,
+    model_present,
 )
 from app.bg_store import (
     BGStore,
@@ -128,7 +132,7 @@ def test_bg_store_save_render_zip_and_delete(tmp_path: Path):
     meta = store.save(rgb, mask, filename="sample photo.png", seconds=0.1234)
     assert meta["filename"] == "sample photo.png"
     assert (meta["width"], meta["height"]) == (16, 12)
-    assert meta["model"] == "RMBG-2.0"
+    assert meta["model"] == "BiRefNet-V2-DIS5K"
     assert meta["seconds"] == 0.123
     assert meta["urls"]["cutout"].endswith("/cutout")
     assert store.get_meta(meta["id"])["id"] == meta["id"]
@@ -326,3 +330,38 @@ def test_bg_palette_apply_persists_zip_thumb_and_reset(tmp_path: Path):
             store.reset_palette(missing)
         with pytest.raises(KeyError):
             store.preview_palette_png(missing, PALETTE)
+
+
+def test_model_present_requires_birefnet_v2_files(tmp_path: Path):
+    assert not model_present(tmp_path)
+    for rel in MODEL_REQUIRED_FILES:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    assert model_present(tmp_path)
+
+
+def test_engine_reports_missing_birefnet_model(tmp_path: Path):
+    engine = BiRefNetEngine(model_dir=tmp_path, deps_dir=tmp_path / "bg-v2-deps")
+    status = engine.status()
+    assert status["model"] == "BiRefNet-V2-DIS5K"
+    assert status["state"] == "missing"
+    assert status["model_present"] is False
+    assert status["deps_present"] is False
+    with pytest.raises(BgModelMissingError):
+        engine.start_load()
+
+
+def test_bounded_dependency_pins_for_hub_fix_and_bg_v2():
+    root = Path(__file__).resolve().parent.parent
+    requirements = (root / "requirements.txt").read_text(encoding="utf-8")
+    assert "huggingface_hub==0.25.2" in requirements
+    bg_requirements = (root / "requirements-bg-v2.txt").read_text(encoding="utf-8")
+    for token in (
+        "transformers==4.49.0",
+        "huggingface_hub==0.36.0",
+        "tokenizers==0.21.4",
+        "timm==1.0.30",
+        "einops==0.8.2",
+    ):
+        assert token in bg_requirements

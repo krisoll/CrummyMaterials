@@ -112,6 +112,22 @@ if (-not $depsOk) {
     Write-Host "==> Python environment already installed"
 }
 
+# 2b. Isolated BiRefNet-V2 helper dependencies (newer transformers/timm stack) --
+$bgDepsDir = Join-Path $venvDir "bg-v2-deps"
+if ($ForceDeps -or -not (Test-Path -LiteralPath (Join-Path $bgDepsDir "transformers") -PathType Container)) {
+    Write-Host "==> Installing BiRefNet-V2 background remover dependencies" -ForegroundColor Cyan
+    if (Test-Path -LiteralPath $bgDepsDir) { Remove-Item -LiteralPath $bgDepsDir -Recurse -Force }
+    $bgReq = Join-Path $root "requirements-bg-v2.txt"
+    $uv = Get-Command uv -ErrorAction SilentlyContinue
+    if ($uv) {
+        & $uv.Source pip install --python $python --target $bgDepsDir --no-deps -r $bgReq
+    } else {
+        & $python -m ensurepip --upgrade | Out-Null
+        & $python -m pip install --target $bgDepsDir --no-deps -r $bgReq
+    }
+    if ($LASTEXITCODE -ne 0) { Fail "BiRefNet-V2 dependency installation failed." }
+}
+
 # 3. Model weights (downloaded, not bundled) ----------------------------------
 if (-not (Test-ModelReady)) {
     if ($SkipModel) {
@@ -131,14 +147,15 @@ if (-not (Test-ModelReady)) {
     Write-Host "==> StableMaterials snapshot already downloaded"
 }
 
-# 4. Background Remover model (RMBG-2.0, non-commercial license) --------------
-if ($env:CRUMMY_BG_MODEL_DIR) { $bgModelDir = $env:CRUMMY_BG_MODEL_DIR } else { $bgModelDir = Join-Path $root "models\bg-removal\RMBG-2.0" }
+# 4. Background Remover model (full BiRefNet-V2-DIS5K, MIT + DINOv3) ----------
+if ($env:CRUMMY_BG_MODEL_DIR) { $bgModelDir = $env:CRUMMY_BG_MODEL_DIR } else { $bgModelDir = Join-Path $root "models\bg-removal\BiRefNet-V2-DIS5K" }
 $bgModelFiles = @(
     "config.json",
-    "BiRefNet_config.py",
-    "birefnet.py",
-    "model.safetensors",
-    "preprocessor_config.json"
+    "modeling_birefnet_v2.py",
+    "blocks_birefnet_v2.py",
+    "configuration_birefnet_v2.py",
+    "preprocessor_config.json",
+    "model.safetensors"
 )
 $bgReady = $true
 foreach ($rel in $bgModelFiles) {
@@ -150,15 +167,14 @@ if (-not $bgReady) {
     if ($SkipModel) {
         Write-Host "==> Background Remover model download skipped (-SkipModel)" -ForegroundColor Yellow
     } else {
-        Write-Host "==> Downloading RMBG-2.0 background remover model (~844 MB, CC BY-NC 4.0)" -ForegroundColor Cyan
-        Write-Host "    Official repo is gated; set HF_TOKEN to use it, otherwise a pinned mirror is used."
+        Write-Host "==> Downloading BiRefNet-V2-DIS5K background remover model (~596 MB, MIT + DINOv3 License)" -ForegroundColor Cyan
         & $python (Join-Path $root "scripts\download_bg_model.py")
         if ($LASTEXITCODE -ne 0) {
             Write-Host "Background Remover model download failed (optional). CrummyMaterials is installed; use the Download model button in the Background Remover tab later." -ForegroundColor Yellow
         }
     }
 } else {
-    Write-Host "==> RMBG-2.0 background remover model already downloaded"
+    Write-Host "==> BiRefNet-V2-DIS5K background remover model already downloaded"
 }
 
 Write-Host ""

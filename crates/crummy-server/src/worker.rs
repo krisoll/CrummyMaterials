@@ -1,4 +1,4 @@
-//! Bridge to the local Python GPU worker (StableMaterials + RMBG-2.0).
+//! Bridge to the local Python GPU worker (StableMaterials + BiRefNet-V2).
 //!
 //! The worker is a long-lived child process speaking newline-delimited JSON.
 //! StableMaterials has no ONNX/Rust export, so model inference stays in
@@ -24,6 +24,56 @@ use crate::config::{bg_model_present, model_dir_files_present, Paths, VERSION};
 
 const WORKER_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/worker_bundle.zip"));
 pub const ADDON_BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/addon_bundle.zip"));
+
+const REQUIREMENTS_TXT: &str = include_str!("../../../requirements.txt");
+const BG_V2_REQUIREMENTS_TXT: &str = include_str!("../../../requirements-bg-v2.txt");
+
+fn hash_text(text: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Stable fingerprints of the bundled Python dependency manifests.
+fn requirements_stamp() -> String {
+    hash_text(REQUIREMENTS_TXT)
+}
+
+fn bg_requirements_stamp() -> String {
+    hash_text(BG_V2_REQUIREMENTS_TXT)
+}
+
+fn venv_root(python: &Path) -> Option<PathBuf> {
+    let root = python.parent()?.parent()?.to_path_buf();
+    if root.join("pyvenv.cfg").is_file() {
+        Some(root)
+    } else {
+        None
+    }
+}
+
+fn bg_deps_dir(venv: &Path) -> PathBuf {
+    venv.join("bg-v2-deps")
+}
+
+fn uv_program(paths: &Paths) -> Option<PathBuf> {
+    if let Some(custom) = non_empty_env("CRUMMY_UV") {
+        let path = PathBuf::from(custom);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let name = if cfg!(windows) { "uv.exe" } else { "uv" };
+    let path = paths.app_data.join("bin").join(name);
+    if path.is_file() {
+        Some(path)
+    } else {
+        None
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct WorkerLocation {
@@ -398,15 +448,143 @@ async fn run_provision(paths: &Paths) -> Result<(), String> {
             "pip".into(),
             "install".into(),
             "--python".into(),
-            py_str,
+            py_str.clone(),
             "-r".into(),
             requirements.to_string_lossy().to_string(),
         ],
         paths,
     )
     .await?;
+    let bg_requirements = worker_dir.join("requirements-bg-v2.txt");
+    if !bg_requirements.is_file() {
+        return Err("Embedded worker bundle is missing requirements-bg-v2.txt.".to_string());
+    }
+    install_bg_v2_deps(
+        paths,
+        &uv_str,
+        &py_str,
+        &bg_deps_dir(&venv_dir),
+        &bg_requirements,
+    )
+    .await?;
+    fs::write(
+        venv_dir.join(".crummy-requirements"),
+        format!("{}\n", requirements_stamp()),
+    )
+    .map_err(|e| format!("write dependency stamp: {e}"))?;
+    fs::write(
+        venv_dir.join(".crummy-bg-requirements"),
+        format!("{}\n", bg_requirements_stamp()),
+    )
+    .map_err(|e| format!("write BiRefNet-V2 dependency stamp: {e}"))?;
     provision_log(paths, "Worker environment ready; starting the GPU worker.");
     Ok(())
+}
+
+async fn install_bg_v2_deps(
+    paths: &Paths,
+    uv: &str,
+    python: &str,
+    target: &Path,
+    requirements: &Path,
+) -> Result<(), String> {
+    if target.exists() {
+        let _ = fs::remove_dir_all(target);
+    }
+    fs::create_dir_all(target).map_err(|e| format!("create BiRefNet-V2 deps dir: {e}"))?;
+    provision_log(
+        paths,
+        "Installing BiRefNet-V2 background remover dependencies...",
+    );
+    run_provision_tool(
+        "BiRefNet-V2 requirements install",
+        uv,
+        &[
+            "pip".into(),
+            "install".into(),
+            "--python".into(),
+            python.to_string(),
+            "--target".into(),
+            target.to_string_lossy().to_string(),
+            "--no-deps".into(),
+            "-r".into(),
+            requirements.to_string_lossy().to_string(),
+        ],
+        paths,
+    )
+    .await
+}
+
+/// Update an existing worker virtualenv when the bundled requirements changed.
+async fn sync_worker_requirements(
+    paths: &Paths,
+    location: &WorkerLocation,
+) -> Result<bool, String> {
+    if non_empty_env("CRUMMY_SKIP_DEPS_SYNC")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+    {
+        return Ok(false);
+    }
+    let Some(venv) = venv_root(&location.python) else {
+        return Ok(false);
+    };
+    let stamp_path = venv.join(".crummy-requirements");
+    let want = requirements_stamp();
+    let main_ok = fs::read_to_string(&stamp_path)
+        .map(|text| text.trim() == want)
+        .unwrap_or(false);
+    let bg_stamp_path = venv.join(".crummy-bg-requirements");
+    let bg_want = bg_requirements_stamp();
+    let bg_stamp_ok = fs::read_to_string(&bg_stamp_path)
+        .map(|text| text.trim() == bg_want)
+        .unwrap_or(false);
+    let bg_deps = bg_deps_dir(&venv);
+    let bg_ok = bg_stamp_ok && bg_deps.join("transformers").is_dir();
+    if main_ok && bg_ok {
+        return Ok(false);
+    }
+    let Some(uv) = uv_program(paths) else {
+        provision_log(
+            paths,
+            "uv is not available; skipping worker dependency sync.",
+        );
+        return Ok(false);
+    };
+    let uv_str = uv.to_string_lossy().to_string();
+    let worker_dir = extract_embedded_worker(&paths.app_data)?;
+    let requirements = worker_dir.join("requirements.txt");
+    let bg_requirements = worker_dir.join("requirements-bg-v2.txt");
+    if !requirements.is_file() || !bg_requirements.is_file() {
+        return Err("Embedded worker bundle is missing its requirements files.".to_string());
+    }
+    let python = location.python.to_string_lossy().to_string();
+    if !main_ok {
+        provision_log(paths, "Updating Python worker dependencies...");
+        run_provision_tool(
+            "requirements update",
+            &uv_str,
+            &[
+                "pip".into(),
+                "install".into(),
+                "--python".into(),
+                python.clone(),
+                "-r".into(),
+                requirements.to_string_lossy().to_string(),
+            ],
+            paths,
+        )
+        .await?;
+        fs::write(&stamp_path, format!("{want}\n"))
+            .map_err(|e| format!("write dependency stamp: {e}"))?;
+    }
+    if !bg_ok {
+        install_bg_v2_deps(paths, &uv_str, &python, &bg_deps, &bg_requirements).await?;
+        fs::write(&bg_stamp_path, format!("{bg_want}\n"))
+            .map_err(|e| format!("write BiRefNet-V2 dependency stamp: {e}"))?;
+    }
+    provision_log(paths, "Worker dependencies updated.");
+    Ok(true)
 }
 
 type PendingSender = oneshot::Sender<Result<Value, String>>;
@@ -449,7 +627,19 @@ impl Worker {
         let worker = Self { inner };
 
         match locate_worker(&paths) {
-            Ok(location) => worker.spawn_child(location),
+            Ok(location) => {
+                worker.inner.provisioning.store(true, Ordering::SeqCst);
+                let sync_worker = worker.clone();
+                let sync_paths = paths.clone();
+                tokio::spawn(async move {
+                    if let Err(err) = sync_worker_requirements(&sync_paths, &location).await {
+                        eprintln!("[worker] dependency sync failed: {err}");
+                        provision_log(&sync_paths, &format!("Dependency sync failed: {err}"));
+                    }
+                    sync_worker.inner.provisioning.store(false, Ordering::SeqCst);
+                    sync_worker.spawn_child(location);
+                });
+            }
             Err(err) => {
                 let auto = env::var("CRUMMY_NO_AUTO_PROVISION")
                     .map(|v| !(v == "1" || v.eq_ignore_ascii_case("true")))
@@ -722,18 +912,19 @@ impl Worker {
         };
         let bg = json!({
             "tool": "background-removal",
-            "model": "RMBG-2.0",
+            "model": crate::config::BG_MODEL_NAME,
             "model_dir": paths.bg_model_dir,
             "model_present": bg_present,
             "loaded": false,
             "state": bg_state,
             "error": error,
             "download": {"state": "idle", "error": null, "source": null},
-            "license": crate::config::RMBG_LICENSE_NAME,
-            "license_url": crate::config::RMBG_LICENSE_URL,
-            "repo_id": crate::config::RMBG_REPO_ID,
-            "revision": crate::config::RMBG_REVISION,
+            "license": crate::config::BG_LICENSE_NAME,
+            "license_url": crate::config::BG_LICENSE_URL,
+            "repo_id": crate::config::BG_MODEL_REPO_ID,
+            "revision": crate::config::BG_MODEL_REVISION,
             "device": "cuda",
+            "dtype": "bfloat16",
         });
         json!({"model": model, "bg": bg})
     }

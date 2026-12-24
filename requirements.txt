@@ -2,7 +2,7 @@
 diffusers==0.27.2
 transformers==4.40.2
 accelerate==0.29.3
-huggingface_hub==0.22.2
+huggingface_hub==0.25.2
 safetensors==0.4.5
 timm==0.9.16
 kornia==0.7.4

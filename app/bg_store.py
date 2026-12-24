@@ -144,7 +144,7 @@ def _unlink_with_retry(path: Path) -> None:
 class BGStore:
     """Stores background-removal results under ``bg_outputs/``.
 
-    Each result keeps the opaque input (``original.png``), the raw RMBG mask
+    Each result keeps the opaque input (``original.png``), the raw BiRefNet-V2 mask
     (``mask.png``), a small thumbnail and metadata. Edge refinement and palette
     reduction are applied non-destructively on read from the stored sources.
     An applied palette is recorded in ``meta.json`` together with its normalized
@@ -289,7 +289,7 @@ class BGStore:
                 "width": rgb.width,
                 "height": rgb.height,
                 "seconds": round(float(seconds), 3),
-                "model": "RMBG-2.0",
+                "model": "BiRefNet-V2-DIS5K",
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "palette": None,
                 "thumb_version": self._version(),

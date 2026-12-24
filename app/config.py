@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -12,16 +13,25 @@ MODEL_DIR = Path(
     os.environ.get("CRUMMY_MODEL_DIR", str(BASE_DIR / "models" / "StableMaterials"))
 ).resolve()
 
-# Background remover model: BRIA RMBG-2.0 (gated/non-commercial; not bundled).
+# Background remover model: full BiRefNet-V2-DIS5K (MIT + DINOv3 License; not bundled).
 BG_MODEL_DIR = Path(
-    os.environ.get("CRUMMY_BG_MODEL_DIR", str(BASE_DIR / "models" / "bg-removal" / "RMBG-2.0"))
+    os.environ.get(
+        "CRUMMY_BG_MODEL_DIR",
+        str(BASE_DIR / "models" / "bg-removal" / "BiRefNet-V2-DIS5K"),
+    )
 ).resolve()
-RMBG_REPO_ID = "briaai/RMBG-2.0"
-RMBG_REVISION = "6a88d6a65119856a743be87ec1e6bee6f08e1f93"
-RMBG_MIRROR_REPO_ID = "camenduru/RMBG-2.0"
-RMBG_MIRROR_REVISION = "00e2d9a92347d951e65d1c73f44fce8e04095189"
-RMBG_LICENSE_NAME = "BRIA RMBG-2.0 (CC BY-NC 4.0, non-commercial use)"
-RMBG_LICENSE_URL = "https://huggingface.co/briaai/RMBG-2.0"
+BG_MODEL_REPO_ID = "ZhengPeng7/BiRefNet-V2-DIS5K"
+BG_MODEL_REVISION = "aac41a2f9b42a1a43b6b386f938c8dfbad41e91f"
+BG_MODEL_LICENSE_NAME = "MIT (with DINOv3-licensed backbone)"
+BG_MODEL_LICENSE_URL = "https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K"
+# Extra Python packages for the isolated BiRefNet-V2 helper live next to the
+# active Python executable (normally <worker-venv>/bg-v2-deps).
+BG_V2_DEPS_DIR = Path(
+    os.environ.get(
+        "CRUMMY_BG_V2_DEPS",
+        str(Path(sys.executable).parent.parent / "bg-v2-deps"),
+    )
+)
 MAX_BG_UPLOAD_BYTES = 256 * 1024 * 1024
 BG_MAX_SIDE = 8192
 

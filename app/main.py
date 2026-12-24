@@ -20,8 +20,9 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .addon_package import addon_filename, addon_zip_bytes
 from .bg_removal import (
-    RMBGEngine,
-    RMBGModelMissingError,
+    BG_MODEL_NAME,
+    BiRefNetEngine,
+    BgModelMissingError,
     decode_image_bytes,
     model_present as bg_model_present,
     start_download_and_load,
@@ -66,7 +67,7 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 gpu_lock = threading.RLock()
 engine = ModelEngine(gpu_lock=gpu_lock)
-rmbg_engine = RMBGEngine(gpu_lock=gpu_lock)
+bg_engine = BiRefNetEngine(gpu_lock=gpu_lock)
 store = JobStore()
 bg_store = BGStore()
 executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pbr-worker")
@@ -86,6 +87,7 @@ async def lifespan(_: FastAPI):
     yield
     executor.shutdown(wait=False, cancel_futures=True)
     engine.unload()
+    bg_engine.unload()
 
 
 app = FastAPI(title="CrummyMaterials", version=__version__, lifespan=lifespan)
@@ -514,7 +516,7 @@ async def palette_apply(
 
 
 # ---------------------------------------------------------------------------
-# Background Remover (BRIA RMBG-2.0, local only)
+# Background Remover (BiRefNet-V2-DIS5K, local only)
 # ---------------------------------------------------------------------------
 
 
@@ -539,12 +541,12 @@ def _bg_result_or_404(result_id: str) -> dict:
 
 @app.get("/api/bg/status")
 def bg_status() -> dict:
-    return rmbg_engine.status()
+    return bg_engine.status()
 
 
 @app.post("/api/bg/model/download")
 def bg_model_download() -> dict:
-    return start_download_and_load(rmbg_engine)
+    return start_download_and_load(bg_engine)
 
 
 @app.get("/api/bg/results")
@@ -563,16 +565,16 @@ async def bg_remove(file: UploadFile = File(...)) -> JSONResponse:
         image = decode_image_bytes(data)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not bg_model_present(rmbg_engine.model_dir):
+    if not bg_model_present(bg_engine.model_dir):
         raise HTTPException(
             status_code=409,
-            detail="RMBG-2.0 is not downloaded yet. Download the model first.",
+            detail=f"{BG_MODEL_NAME} is not downloaded yet. Download the model first.",
         )
     try:
         rgb, mask, seconds = await run_in_threadpool(
-            rmbg_engine.remove_background_components, image
+            bg_engine.remove_background_components, image
         )
-    except RMBGModelMissingError as exc:
+    except BgModelMissingError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - surfaced to the UI
         raise HTTPException(
